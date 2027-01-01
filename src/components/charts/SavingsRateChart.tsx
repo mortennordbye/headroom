@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine } from 'recharts';
 import { ResponsiveContainer } from './ResponsiveContainer';
 import { format } from 'date-fns';
+import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import ChartTooltip from '../ChartTooltip';
@@ -27,6 +28,7 @@ export default function SavingsRateChart() {
     savingsTargetPercent, savingsContributions, planSavingsContributions, planPaydown, paydownPrincipal,
   } = useFinance();
   const reduced = useReducedMotion();
+  const { fmtPct } = usePct();
   const dateLocale = dateFnsLocale(lang);
 
   const data = useMemo(() => {
@@ -66,8 +68,8 @@ export default function SavingsRateChart() {
       <LineChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
         <CartesianGrid {...GRID_PROPS} vertical={false} />
         <XAxis dataKey="label" {...AXIS_PROPS} />
-        <YAxis tickFormatter={(v) => `${v}%`} {...AXIS_PROPS_Y} width={40} />
-        <Tooltip content={<ChartTooltip valueFormatter={(v) => `${v.toFixed(1)}%`} />} />
+        <YAxis tickFormatter={(v: number) => fmtPct(v)} {...AXIS_PROPS_Y} width={40} />
+        <Tooltip content={<ChartTooltip valueFormatter={(v) => fmtPct(v, 1)} />} />
         <ReferenceLine y={targetRate} stroke={CHART.brass} strokeDasharray="4 4" label={{ value: t.charts.target, position: 'insideTopRight', fontSize: 10, fill: CHART.brass }} />
         <Line isAnimationActive={!reduced} name={t.charts.savingsRate} type="monotone" dataKey="rate" stroke={CHART.forestLight} strokeWidth={2} dot={{ r: 2, fill: CHART.forestLight }} />
       </LineChart>

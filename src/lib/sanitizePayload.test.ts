@@ -351,6 +351,22 @@ describe('sanitizePayload: mortgage term stamps', () => {
   });
 });
 
+describe('sanitizePayload: the own-use fields of a second home', () => {
+  const run = (s: object): object => sanitizePayload({ secondHomeScenarios: [{ id: 'sh1', ...s }] }, {}).secondHomeScenarios[0];
+  it('keeps valid values and coerces numeric strings', () => {
+    expect(run({ homeUse: 'own', letTerm: 'short', letScope: 'whole', letMonths: '2,5', ownSharePct: 0, wealthTaxFromBalances: false }))
+      .toEqual({ id: 'sh1', homeUse: 'own', letTerm: 'short', letScope: 'whole', letMonths: 2.5, ownSharePct: 0, wealthTaxFromBalances: false });
+  });
+  it('repairs the loan type and the own use of the same scenario', () => {
+    expect(run({ loanType: 'serial', homeUse: 'own', letMonths: 13 })).toEqual({ id: 'sh1', loanType: 'serial', homeUse: 'own' });
+    expect(run({ loanType: 'x', homeUse: 'x', letMonths: 3 })).toEqual({ id: 'sh1', letMonths: 3 });
+  });
+  it('drops what the server would refuse, so the default applies and not a 0', () => {
+    expect(run({ homeUse: 'x', letTerm: null, letScope: 1, ownSharePct: 'abc', letMonths: 13, livedMonths: -1, holidayYears: 9, wealthTaxFromBalances: 'yes' }))
+      .toEqual({ id: 'sh1' });
+  });
+});
+
 describe('sanitizePayload: next-home ownership share', () => {
   // DEFAULT_TRANSITION carries nextHomeOwnershipPct, so it is a numeric field of the schema.
   const schemas = { transition: { currentHouseValue: 0, nextHomeOwnershipPct: 100 } };
@@ -362,5 +378,41 @@ describe('sanitizePayload: next-home ownership share', () => {
   });
   it('drops an unparseable share so the default merges back in', () => {
     expect('nextHomeOwnershipPct' in run('abc')).toBe(false);
+  });
+});
+
+describe('switches and past rates that the server or the maths cannot use', () => {
+  it('drops a followsLoan or rollover that is not true or false', () => {
+    const fixedExpenses = [
+      { id: 'a', amount: 1, followsLoan: 'yes', rollover: 1 }, { id: 'b', amount: 1, followsLoan: true, rollover: false }, { id: 'c', amount: 1 }, null,
+    ];
+    const s = sanitizePayload({ fixedExpenses, balanceSnapshots: { '2026-01': { fixedExpenses } } }, {});
+    const want = [{ id: 'a', amount: 1 }, fixedExpenses[1], fixedExpenses[2], null];
+    expect(s.fixedExpenses).toStrictEqual(want);
+    expect((s.balanceSnapshots as Record<string, unknown>)['2026-01']).toStrictEqual({ fixedExpenses: want });
+  });
+
+  it('drops a past rate that ends this month or later, in a recorded month by that month', () => {
+    const rateHistory = [{ ratePct: 3, until: '2024-01' }, { ratePct: 4, until: '2099-01' }];
+    const s = sanitizePayload({
+      homeowner: { rateHistory }, debts: [{ id: 'd', balance: 1, rate: 1, minPayment: 1, rateHistory: [rateHistory[1]] }],
+      balanceSnapshots: { '2023-05': { homeowner: { rateHistory } } },
+    }, {});
+    expect(s.homeowner).toEqual({ rateHistory: [rateHistory[0]] });
+    expect(s.debts).toEqual([{ id: 'd', balance: 1, rate: 1, minPayment: 1 }]);
+    expect((s.balanceSnapshots as Record<string, unknown>)['2023-05']).toEqual({ homeowner: {} });
+  });
+});
+
+describe('sanitizePayload: filled-in history', () => {
+  const run = (v: unknown) => sanitizePayload({ netWorthHistoryDeductions: v }, {}).netWorthHistoryDeductions;
+  it('keeps numbers, coerces a numeric string and drops what the server would refuse', () => {
+    expect(run({ '2026-05': { debt: '1000', coOwners: -5 }, '2026-06': { debt: -1 }, '2026-07': { debt: 'x', coOwners: 0, ownPct: '50', debtPct: -1 }, nope: { debt: 1 }, '2026-08': 4 }))
+      .toEqual({ '2026-05': { debt: 1000, coOwners: -5 }, '2026-07': { coOwners: 0, ownPct: 50 } });
+    expect(run([])).toBeUndefined();
+  });
+  it('drops an estimate mark that is not true', () => {
+    const out = sanitizePayload({ balanceSnapshots: { '2026-05': { debts: [], debtsEstimated: 'x' }, '2026-06': { debts: [], debtsEstimated: true } } }, {});
+    expect(out.balanceSnapshots).toEqual({ '2026-05': { debts: [] }, '2026-06': { debts: [], debtsEstimated: true } });
   });
 });

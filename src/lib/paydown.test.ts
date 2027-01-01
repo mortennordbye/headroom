@@ -26,6 +26,15 @@ describe('paydownVsPlan', () => {
     expect(r.monthlyPayment).toBeCloseTo(calcMonthlyPayment(2_000_000, 5, 25), 2);
   });
 
+  it('starts over at the new loan after a completed move', () => {
+    const moved = mk(4_000_000);
+    (moved.homeowner as { loanSince?: string }).loanSince = '2026-02';
+    const r = paydownVsPlan({ '2026-01': mk(2_000_000), '2026-02': moved });
+    expect(r.anchorMonth).toBe('2026-02');
+    expect(r.points).toHaveLength(1);
+    expect(r.aheadBy).toBe(0);
+  });
+
   it('reports "ahead" when the actual balance is below plan', () => {
     // One month in: plan pays down the scheduled amount; actual pays down more.
     const planned = paydownVsPlan({ '2026-01': mk(2_000_000), '2026-02': mk(2_000_000) });

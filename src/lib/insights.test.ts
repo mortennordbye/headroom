@@ -124,4 +124,46 @@ describe('topSpendInsight', () => {
     // Up to day 10 the earlier months spent 500, the same as now.
     expect(topSpendInsight(txs, '2026-07', PRIOR, 10)?.kind).toBe('top-category');
   });
+
+  it('counts a full month whose spending comes later than the day, as 0 up to that day', () => {
+    // Day 2: six full months, only three of them with groceries this early.
+    // 3000 kr over six months is 500, so 2000 is 300% more.
+    const txs: DailyTransaction[] = [
+      ...PRIOR.map((m) => tx({ date: `${m}-20`, amount: 8000, category: 'groceries' })),
+      ...PRIOR.slice(3).map((m) => tx({ date: `${m}-02`, amount: 1000, category: 'groceries' })),
+      tx({ date: '2025-12-28', amount: 100, category: 'groceries' }),
+      tx({ date: '2026-07-02', amount: 2000, category: 'groceries' }),
+    ];
+    expect(topSpendInsight(txs, '2026-07', PRIOR, 2)).toMatchObject({ kind: 'category-delta', direction: 'more', pct: 300, months: 6 });
+  });
+
+  it('leaves out the month tracking started in, when it started after the day', () => {
+    // The first row ever is 20 March: March has no data for its first two days.
+    const txs: DailyTransaction[] = [
+      tx({ date: '2026-03-20', amount: 8000, category: 'groceries' }),
+      ...PRIOR.slice(3).map((m) => tx({ date: `${m}-02`, amount: 1000, category: 'groceries' })),
+      tx({ date: '2026-07-02', amount: 2000, category: 'groceries' }),
+    ];
+    expect(topSpendInsight(txs, '2026-07', PRIOR, 2)).toMatchObject({ pct: 100, months: 3 });
+    // Started on the day itself: the month is comparable.
+    txs.push(tx({ date: '2026-03-02', amount: 1000, category: 'groceries' }));
+    expect(topSpendInsight(txs, '2026-07', PRIOR, 2)).toMatchObject({ pct: 100, months: 4 });
+  });
+
+  it('leaves months without any spending out of the average', () => {
+    const txs: DailyTransaction[] = [
+      // Tracking started in April: 1000 a month since, and 1200 now is 20% more, not 140%.
+      ...PRIOR.slice(3).map((m) => tx({ date: `${m}-10`, amount: 1000, category: 'groceries' })),
+      tx({ date: '2026-07-10', amount: 1200, category: 'groceries' }),
+    ];
+    expect(topSpendInsight(txs, '2026-07', PRIOR)).toMatchObject({ kind: 'category-delta', pct: 20, months: 3 });
+  });
+
+  it('says only the largest category when fewer than three months have spending', () => {
+    const txs: DailyTransaction[] = [
+      ...PRIOR.slice(4).map((m) => tx({ date: `${m}-10`, amount: 1000, category: 'groceries' })),
+      tx({ date: '2026-07-10', amount: 3000, category: 'groceries' }),
+    ];
+    expect(topSpendInsight(txs, '2026-07', PRIOR)).toMatchObject({ kind: 'top-category', category: 'groceries' });
+  });
 });

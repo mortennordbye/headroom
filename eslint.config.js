@@ -72,4 +72,28 @@ export default defineConfig([
     extends: [js.configs.recommended],
     languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: globals.node },
   },
+  // Plain JavaScript that runs in the browser as it is written.
+  {
+    files: ['relay/**/*.js'],
+    extends: [js.configs.recommended],
+    languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: globals.browser },
+  },
+  {
+    files: ['public/push-sw.js'],
+    extends: [js.configs.recommended],
+    languageOptions: { ecmaVersion: 2022, sourceType: 'script', globals: globals.serviceworker },
+  },
+  {
+    // Imported as raw text into the bookmark, so its findings are handled here:
+    // any edit to the file, a disable comment too, changes the bookmark.
+    files: ['src/lib/skatteetaten/collect.js'],
+    extends: [js.configs.recommended],
+    languageOptions: { ecmaVersion: 2022, sourceType: 'script', globals: globals.browser },
+    rules: {
+      'no-unused-vars': ['error', {
+        varsIgnorePattern: '^(collectSkatteetatenExport|runSkatteetatenBookmarklet)$',
+        caughtErrors: 'none',
+      }],
+    },
+  },
 ])

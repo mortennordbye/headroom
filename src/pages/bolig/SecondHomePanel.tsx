@@ -4,9 +4,10 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts';
 import { ResponsiveContainer } from '../../components/charts/ResponsiveContainer';
+import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { computeEquityBreakdown, sumSavings } from '../../lib/equity';
-import { calcDebtToIncome, calcMonthlyPayment } from '../../lib/calculations';
+import { calcDebtToIncome, calcLoanPayment, type LoanType } from '../../lib/calculations';
 import { creditFrameBreakdown } from '../../lib/debt';
 import { estimatedPropertyValue } from '../../lib/propertyEstimate';
 import { StatCard } from '../../components/ui/StatCard';
@@ -19,19 +20,20 @@ import {
   DEFAULT_SECOND_HOME_SCENARIO,
   calcPurchaseCosts,
   calcRentalCashflow,
-  calcWealthTaxImpact,
-  calcPropertyCapitalGains,
+  calcScenarioTax,
   calcBrrr,
-  projectValue,
   stressRate,
   calcPortfolio,
   portfolioExistingDebt,
   summarizeScenario,
   calcRealBorrowingCapacity,
-  capitalIncomeRatePct,
   type SecondHomeScenario,
 } from '../../lib/secondHome';
 import { rentefradragRatePct, taxYearNow } from '../../lib/norwegianTax';
+import { secondHomeHousehold } from '../../lib/wealthTax';
+import { foreignTaxedWealth } from '../../lib/foreignPension';
+import { ToggleRow } from '../../components/ui/ToggleRow';
+import { HomeUseChoices, HomeUseRentFields, HomeUseSaleField, RentTaxNote, SaleTaxNote, WealthTaxNote } from './SecondHomeUse';
 import { Card } from '../../components/ui/Card';
 import { SectionLabel } from '../../components/ui/SectionLabel';
 import { activeCoOwners } from '../../lib/ownership';
@@ -40,15 +42,17 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 
 const SecondHomePanel: React.FC = () => {
   const {
-    t, formatCurrency,
+    t, formatCurrencyShort: formatCurrency,
     secondHomeScenarios, addSecondHomeScenario, updateSecondHomeScenario, removeSecondHomeScenario,
     boligAssumptions: ba, updateBoligAssumptions,
-    grossAnnualIncome, totalDebt, debts, assets,
+    grossAnnualIncome, totalDebt, debts, assets, spouseWealth, region, pension, fullYearMortgageInterest,
     policyRate, houseGrowthRate,
     kvmpris, loadKvmpris,
   } = useFinance();
   const bp = t.boligPage;
   const nameId = useId();
+  const loanTypeId = useId();
+  const { fmtPct } = usePct();
 
   const [selectedId, setSelectedId] = useState<string | null>(secondHomeScenarios[0]?.id ?? null);
   const scenario = secondHomeScenarios.find((s) => s.id === selectedId) ?? secondHomeScenarios[0] ?? null;
@@ -64,7 +68,7 @@ const SecondHomePanel: React.FC = () => {
   const rentFactorPct = ba.rentFactorPct;
   const creditFrames = ba.creditFramesOverride ?? Math.round(creditFrameTotal);
 
-  const pct = (n: number) => `${n.toFixed(1)} %`;
+  const pct = (n: number) => fmtPct(n, 1);
 
   const addScenario = () => {
     const n = secondHomeScenarios.length + 1;
@@ -84,6 +88,13 @@ const SecondHomePanel: React.FC = () => {
 
   // The capital-income tax year, read at render and kept in the memo deps.
   const taxYear = taxYearNow();
+  // What a loss can be deducted from.
+  const own = useMemo(() => ({ gross: grossAnnualIncome, interest: fullYearMortgageInterest }), [grossAnnualIncome, fullYearMortgageInterest]);
+  // The household's balances behind the wealth tax; the rules are Norwegian.
+  const household = useMemo(
+    () => (region === 'no' ? secondHomeHousehold(assets, totalDebt, spouseWealth, undefined, foreignTaxedWealth(pension.foreignPensions)) : null),
+    [region, assets, totalDebt, spouseWealth, pension.foreignPensions],
+  );
   // ── All derived numbers for the selected scenario ──
   const derived = useMemo(() => {
     if (!scenario) return null;
@@ -94,17 +105,14 @@ const SecondHomePanel: React.FC = () => {
     // BRRR holds and rents at the refinanced balance; a plain rental at the initial loan.
     const loanAmount = isBrrr ? brrr.maxRefiLoan : s.purchasePrice * (1 - clamp(s.equityShare, 0, 1));
     const marketValue = isBrrr ? brrr.arv : s.purchasePrice;
-    const cashflow = calcRentalCashflow(s, loanAmount);
+    const cashflow = calcRentalCashflow(s, loanAmount, own);
     // DTI counts ALL debt: the existing home mortgage (assets.houseDebt), other
     // non-mortgage debt, and this new loan — matching the Dashboard's DTI.
     const dti = calcDebtToIncome(assets.houseDebt + totalDebt + loanAmount, grossAnnualIncome);
     const ltv = marketValue > 0 ? (loanAmount / marketValue) * 100 : 0;
     const stressPct = stressRate(s.mortgageRatePct);
-    const stressedMonthly = calcMonthlyPayment(loanAmount, stressPct, s.termYears);
-    const wealth = calcWealthTaxImpact(marketValue, loanAmount, s.marginalWealthTaxPct);
-    const projectedSale = projectValue(marketValue, s.annualAppreciationPct, s.holdYears);
-    const improvements = s.documentedImprovements + (isBrrr ? s.renovationCost : 0);
-    const gains = calcPropertyCapitalGains(projectedSale, s.purchasePrice, purchaseCosts.total, improvements, s.saleAgentFeePct, capitalIncomeRatePct(taxYear));
+    const stressedMonthly = calcLoanPayment(loanAmount, stressPct, s.termYears, s.loanType);
+    const tax = calcScenarioTax(s, own, household);
     const interestDeductionValue = cashflow.annualInterest * (rentefradragRatePct(taxYear) / 100);
 
     // Cash needed up front (equity + purchase costs, plus renovation for BRRR).
@@ -117,12 +125,12 @@ const SecondHomePanel: React.FC = () => {
       .map((d) => Math.round((baseRate + d) * 10) / 10)
       .filter((r) => r >= 0)
       .map((r) => ({
-        rate: `${r} %`,
-        cashflow: Math.round(calcRentalCashflow({ ...s, mortgageRatePct: r }, loanAmount).afterTaxMonthlyCashflow),
+        rate: fmtPct(r),
+        cashflow: Math.round(calcRentalCashflow({ ...s, mortgageRatePct: r }, loanAmount, own).afterTaxMonthlyCashflow),
       }));
 
-    return { purchaseCosts, brrr, isBrrr, loanAmount, marketValue, cashflow, dti, ltv, stressPct, stressedMonthly, wealth, projectedSale, gains, interestDeductionValue, equity, cashNeeded, sensitivity };
-  }, [scenario, totalDebt, grossAnnualIncome, assets.houseDebt, taxYear]);
+    return { purchaseCosts, brrr, isBrrr, loanAmount, marketValue, cashflow, dti, ltv, stressPct, stressedMonthly, tax, interestDeductionValue, equity, cashNeeded, sensitivity };
+  }, [scenario, totalDebt, grossAnnualIncome, assets.houseDebt, taxYear, household, own, fmtPct]);
 
   const liquid = useMemo(() => sumSavings(assets) + assets.bufferAccount + computeEquityBreakdown(assets).netInvestment, [assets]);
   const liquidValue = ba.liquidOverride ?? Math.round(liquid);
@@ -136,7 +144,7 @@ const SecondHomePanel: React.FC = () => {
       baseAnnualSalary: baseSalary,
       bonusAnnual: bonus,
       includeBonus,
-      grossAnnualRent: scenario.monthlyRent * 12,
+      grossAnnualRent: derived.cashflow.grossAnnualRent,
       rentalBankFactor: rentFactorPct / 100,
       existingMortgage: assets.houseDebt,
       otherDebt: nonFrameDebt,
@@ -166,13 +174,17 @@ const SecondHomePanel: React.FC = () => {
   // The detailed real-borrowing build-up above keeps `totalDebt` because it has
   // its own manual `creditFrames` row.
   const portfolio = useMemo(
-    () => calcPortfolio(secondHomeScenarios, grossAnnualIncome, portfolioExistingDebt(assets.houseDebt, debts)),
-    [secondHomeScenarios, grossAnnualIncome, assets.houseDebt, debts],
+    () => calcPortfolio(secondHomeScenarios, grossAnnualIncome, portfolioExistingDebt(assets.houseDebt, debts), own.interest),
+    [secondHomeScenarios, grossAnnualIncome, assets.houseDebt, debts, own.interest],
   );
   const comparison = useMemo(
-    () => secondHomeScenarios.map((s) => ({ s, sum: summarizeScenario(s) })),
-    [secondHomeScenarios],
+    () => secondHomeScenarios.map((s) => ({ s, sum: summarizeScenario(s, own) })),
+    [secondHomeScenarios, own],
   );
+
+  // Costs are deducted only when the rent is taxed after costs.
+  const costsCount = !!derived && ['net', 'netAllYear', 'ownOverLimit'].includes(derived.tax.rent.rule);
+  const rentTaxLabel = derived && derived.cashflow.rentalIncomeTax < 0 ? bp.use.rentTaxSaved : bp.rowRentalTax;
 
   return (
     <div className="space-y-6 md:space-y-7">
@@ -222,7 +234,7 @@ const SecondHomePanel: React.FC = () => {
         <Card padding="none" className="p-6" style={{ borderColor: 'var(--brass-dim)' }}>
           <div className="flex items-center gap-2 mb-4">
             <Layers size={14} style={{ color: 'var(--brass)' }} />
-            <SectionLabel>{bp.portfolioTitle} · {portfolio.committedCount}</SectionLabel>
+            <SectionLabel as="h2">{bp.portfolioTitle} · {portfolio.committedCount}</SectionLabel>
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
             <PortfolioStat label={bp.portfolioValue} value={formatCurrency(Math.round(portfolio.totalPropertyValue))} />
@@ -240,6 +252,9 @@ const SecondHomePanel: React.FC = () => {
             />
             <PortfolioStat label={bp.portfolioEquityIn} value={formatCurrency(Math.round(portfolio.totalEquityInvested))} />
           </div>
+          {portfolio.committedCount > 1 && (
+            <p className="text-[11px] leading-[1.5] mt-4" style={{ color: 'var(--text-3)' }}>{bp.use.portfolioOffset}</p>
+          )}
         </Card>
       )}
 
@@ -324,7 +339,7 @@ const SecondHomePanel: React.FC = () => {
 
           {/* Inputs */}
           <Card padding="none" className="p-6 space-y-5">
-            <SectionLabel>{bp.secPurchase}</SectionLabel>
+            <SectionLabel as="h2">{bp.secPurchase}</SectionLabel>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <NumberRow label={bp.inPurchasePrice} value={scenario.purchasePrice} onCommit={(v) => set({ purchasePrice: v })} suffix="kr" />
               <NumberRow label={bp.inDokumentavgift} value={scenario.dokumentavgiftPct} onCommit={(v) => set({ dokumentavgiftPct: v })} suffix="%" />
@@ -340,6 +355,19 @@ const SecondHomePanel: React.FC = () => {
               <NumberRow label={bp.inEquityShare} value={Math.round(scenario.equityShare * 100)} onCommit={(v) => set({ equityShare: clamp(v / 100, 0, 1) })} suffix="%" />
               <NumberRow label={bp.inMortgageRate} value={scenario.mortgageRatePct} onCommit={(v) => set({ mortgageRatePct: v })} suffix="%" />
               <NumberRow label={bp.inTerm} value={scenario.termYears} onCommit={(v) => set({ termYears: v })} suffix={bp.years} />
+              <div>
+                <label htmlFor={loanTypeId} className="block mb-2 text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{t.loanPage.loanType}</label>
+                <select
+                  id={loanTypeId}
+                  value={scenario.loanType ?? 'annuity'}
+                  onChange={(e) => set({ loanType: e.target.value as LoanType })}
+                  className="w-full h-10 px-3 rounded-[8px] text-[14px] outline-none border"
+                  style={{ background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
+                >
+                  <option value="annuity">{t.loanPage.loanTypeAnnuity}</option>
+                  <option value="serial">{t.loanPage.loanTypeSerial}</option>
+                </select>
+              </div>
             </div>
 
             {derived.isBrrr && (
@@ -401,11 +429,13 @@ const SecondHomePanel: React.FC = () => {
             )}
 
             <SectionLabel className="pt-2">{bp.secRental}</SectionLabel>
+            <HomeUseChoices scenario={scenario} set={set} />
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <NumberRow label={bp.inMonthlyRent} value={scenario.monthlyRent} onCommit={(v) => set({ monthlyRent: v })} suffix="kr" />
               <NumberRow label={bp.inVacancy} value={scenario.vacancyPct} onCommit={(v) => set({ vacancyPct: v })} suffix="%" />
               <NumberRow label={bp.inOperatingCosts} value={scenario.monthlyOperatingCosts} onCommit={(v) => set({ monthlyOperatingCosts: v })} suffix={t.common.krPerMonth} />
-              <NumberRow label={bp.inDeductibleCosts} value={scenario.deductibleCostsAnnual} onCommit={(v) => set({ deductibleCostsAnnual: v })} suffix={t.common.krPerYear} />
+              <HomeUseRentFields scenario={scenario} set={set} />
+              {costsCount && <NumberRow label={bp.inDeductibleCosts} value={scenario.deductibleCostsAnnual} onCommit={(v) => set({ deductibleCostsAnnual: v })} suffix={t.common.krPerYear} />}
             </div>
 
             <SectionLabel className="pt-2">{bp.secSale}</SectionLabel>
@@ -414,14 +444,18 @@ const SecondHomePanel: React.FC = () => {
               <NumberRow label={bp.inAppreciation} value={scenario.annualAppreciationPct} onCommit={(v) => set({ annualAppreciationPct: v })} suffix={t.common.pctPerYear} />
               <NumberRow label={bp.inAgentFee} value={scenario.saleAgentFeePct} onCommit={(v) => set({ saleAgentFeePct: v })} suffix="%" />
               <NumberRow label={bp.inImprovements} value={scenario.documentedImprovements} onCommit={(v) => set({ documentedImprovements: v })} suffix="kr" />
-              <NumberRow label={bp.inWealthTaxRate} value={scenario.marginalWealthTaxPct} onCommit={(v) => set({ marginalWealthTaxPct: v })} suffix="%" />
+              <HomeUseSaleField scenario={scenario} set={set} />
+              {!derived.tax.wealth.fromBalances && <NumberRow label={bp.inWealthTaxRate} value={scenario.marginalWealthTaxPct} onCommit={(v) => set({ marginalWealthTaxPct: v })} suffix="%" />}
             </div>
+            {household && (
+              <ToggleRow label={bp.use.fromBalances} hint={bp.use.fromBalancesHint} checked={derived.tax.wealth.fromBalances} onChange={(v) => set({ wealthTaxFromBalances: v })} />
+            )}
           </Card>
 
           {/* BRRR flow */}
           {derived.isBrrr && (
             <Card padding="none" className="p-6 space-y-4">
-              <SectionLabel>{bp.secBrrr}</SectionLabel>
+              <SectionLabel as="h2">{bp.secBrrr}</SectionLabel>
               <div className="flex flex-wrap items-center gap-3 text-[13px]">
                 <FlowBox label={bp.brrrBuy} value={formatCurrency(Math.round(derived.brrr.initialLoan))} sub={bp.brrrInitialLoan} />
                 <ArrowRight size={16} style={{ color: 'var(--text-3)' }} />
@@ -437,12 +471,12 @@ const SecondHomePanel: React.FC = () => {
           {/* Cashflow + serviceability + tax, two columns */}
           <div className="grid lg:grid-cols-2 gap-4">
             <Card padding="none" className="p-6 space-y-3">
-              <SectionLabel>{bp.secCashflow}</SectionLabel>
+              <SectionLabel as="h2">{bp.secCashflow}</SectionLabel>
               <Row label={bp.rowEffectiveRent} value={formatCurrency(Math.round(derived.cashflow.effectiveRent))} />
               <Row label={bp.rowOperating} value={`− ${formatCurrency(Math.round(derived.cashflow.annualOperatingCosts))}`} />
               <Row label={bp.rowInterest} value={`− ${formatCurrency(Math.round(derived.cashflow.annualInterest))}`} />
               <Row label={bp.rowPrincipal} value={`− ${formatCurrency(Math.round(derived.cashflow.annualPrincipal))}`} />
-              <Row label={bp.rowRentalTax} value={`− ${formatCurrency(Math.round(derived.cashflow.rentalIncomeTax))}`} />
+              <Row label={rentTaxLabel} value={`${derived.cashflow.rentalIncomeTax < 0 ? '+' : '−'} ${formatCurrency(Math.abs(Math.round(derived.cashflow.rentalIncomeTax)))}`} />
               <div className="pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
                 <Row label={bp.rowNetAfterTax} value={formatCurrency(Math.round(derived.cashflow.afterTaxAnnualCashflow))} strong />
                 <Row label={bp.rowNetMonthly} value={formatCurrency(Math.round(derived.cashflow.afterTaxMonthlyCashflow))} />
@@ -451,7 +485,7 @@ const SecondHomePanel: React.FC = () => {
 
             <div className="space-y-4">
               <Card padding="none" className="p-6 space-y-3">
-                <SectionLabel>{bp.secServiceability}</SectionLabel>
+                <SectionLabel as="h2">{bp.secServiceability}</SectionLabel>
                 <Row label={`${bp.rowStressPayment} (${pct(derived.stressPct)})`} value={`${formatCurrency(Math.round(derived.stressedMonthly))} /${bp.month}`} />
                 <Row
                   label={bp.rowDtiHeadroom}
@@ -463,13 +497,17 @@ const SecondHomePanel: React.FC = () => {
               </Card>
 
               <Card padding="none" className="p-6 space-y-3">
-                <SectionLabel>{bp.secTaxes}</SectionLabel>
-                <Row label={bp.rowRentalTax} value={`${formatCurrency(Math.round(derived.cashflow.rentalIncomeTax))} /${bp.year}`} />
+                <SectionLabel as="h2">{bp.secTaxes}</SectionLabel>
+                <Row label={rentTaxLabel} value={`${formatCurrency(Math.abs(Math.round(derived.tax.rent.tax)))} /${bp.year}`} />
+                <RentTaxNote tax={derived.tax.rent} />
                 <Row label={bp.rowInterestDeduction} value={`${formatCurrency(Math.round(derived.interestDeductionValue))} /${bp.year}`} />
-                <Row label={bp.rowWealthTax} value={`${formatCurrency(Math.round(derived.wealth.marginalWealthTax))} /${bp.year}`} />
-                <div className="pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-                  <Row label={`${bp.rowSaleValue} (${scenario.holdYears} ${bp.years})`} value={formatCurrency(Math.round(derived.projectedSale))} />
-                  <Row label={bp.rowGainTax} value={formatCurrency(Math.round(derived.gains.tax))} />
+                <Row label={derived.tax.wealth.fromBalances ? bp.use.wealthChange : bp.rowWealthTax} value={`${formatCurrency(Math.round(derived.tax.wealth.tax))} /${bp.year}`} />
+                <WealthTaxNote scenario={scenario} wealth={derived.tax.wealth} />
+                <div className="pt-2 border-t space-y-3" style={{ borderColor: 'var(--border)' }}>
+                  <Row label={`${bp.rowSaleValue} (${scenario.holdYears} ${bp.years})`} value={formatCurrency(Math.round(derived.tax.sale.salePrice))} />
+                  <Row label={derived.tax.sale.gain < 0 ? bp.use.saleLoss : bp.use.saleGain} value={formatCurrency(Math.abs(Math.round(derived.tax.sale.gain)))} />
+                  <Row label={derived.tax.sale.tax < 0 ? bp.use.saleLossTax : bp.rowGainTax} value={formatCurrency(Math.abs(Math.round(derived.tax.sale.tax)))} />
+                  <SaleTaxNote scenario={scenario} sale={derived.tax.sale} />
                 </div>
               </Card>
             </div>
@@ -479,7 +517,7 @@ const SecondHomePanel: React.FC = () => {
           {borrowCap && (
             <Card padding="none" className="p-6 space-y-5">
               <div>
-                <SectionLabel>{bp.borrowCap.title}</SectionLabel>
+                <SectionLabel as="h2">{bp.borrowCap.title}</SectionLabel>
                 <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{bp.borrowCap.subtitle}</p>
               </div>
 
@@ -598,7 +636,7 @@ const SecondHomePanel: React.FC = () => {
 
           {/* Sensitivity chart */}
           <Card padding="none" className="p-6">
-            <SectionLabel className="mb-4">{bp.secSensitivity}</SectionLabel>
+            <SectionLabel as="h2" className="mb-4">{bp.secSensitivity}</SectionLabel>
             <div style={{ height: 220 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={derived.sensitivity} margin={{ top: 4, right: 8, left: 8, bottom: 4 }}>
@@ -616,7 +654,7 @@ const SecondHomePanel: React.FC = () => {
           {/* Comparison table — rank candidates side by side */}
           {comparison.length >= 2 && (
             <Card padding="none" className="p-6">
-              <SectionLabel className="mb-4">{bp.compareTitle}</SectionLabel>
+              <SectionLabel as="h2" className="mb-4">{bp.compareTitle}</SectionLabel>
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px] tabular-nums">
                   <thead>
@@ -666,7 +704,7 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
   return (
     <div className="flex items-baseline justify-between gap-3">
       <span className="text-[13px]" style={{ color: 'var(--text-2)' }}>{label}</span>
-      <span className="text-[13px] font-mono tabular-nums" style={{ color: 'var(--text-1)', fontWeight: strong ? 600 : 400 }}>{value}</span>
+      <span className="text-[13px] font-mono tabular-nums whitespace-nowrap" style={{ color: 'var(--text-1)', fontWeight: strong ? 600 : 400 }}>{value}</span>
     </div>
   );
 }

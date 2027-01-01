@@ -13,7 +13,7 @@ import { DraftNumberInput } from './ui/DraftNumberInput';
 // Per-category monthly budgets: progress bars (actual vs cap) for the selected
 // month with over-budget warnings, plus an inline editor to set/clear caps.
 export function CategoryBudgets() {
-  const { t, currentMonth, visibleBudgetTransactions: dailyTransactions, categoryBudgets, setCategoryBudget, formatCurrency, reconciliation } = useFinance();
+  const { t, currentMonth, visibleBudgetTransactions: dailyTransactions, categoryBudgets, setCategoryBudget, formatCurrencyShort: formatCurrency, reconciliation } = useFinance();
   const [editing, setEditing] = useState(false);
 
   const monthKey = format(currentMonth, 'yyyy-MM');
@@ -33,7 +33,7 @@ export function CategoryBudgets() {
   return (
     <div>
       <div className="flex items-center justify-between">
-        <SectionLabel>{t.categoryBudgets}</SectionLabel>
+        <SectionLabel as="h2">{t.categoryBudgets}</SectionLabel>
         <Button
           variant="secondary"
           size="sm"
@@ -95,7 +95,7 @@ export function CategoryBudgets() {
                     {formatCurrency(p.spent)} / {formatCurrency(p.budget)}
                   </span>
                 </div>
-                <ProgressBar pct={barPct} heightClass="h-1.5" square trackColor="var(--bg-raised)" color={p.over ? 'var(--negative)' : meta.color} />
+                <ProgressBar pct={barPct} heightClass="h-1.5" square trackColor="var(--bg-raised)" color={p.over ? 'var(--rust)' : meta.color} />
                 <div className="text-[11px] tabular-nums" style={{ color: p.over ? 'var(--negative)' : 'var(--text-3)' }}>
                   {p.over
                     ? `${t.overBudgetBy} ${formatCurrency(p.spent - p.budget)}`

@@ -4,7 +4,7 @@ import { useFinance } from '../context/FinanceContext';
 import { categoryMeta, isCategoryKey } from '../lib/categories';
 import { recategorizeAuto } from '../lib/categorize';
 import { suggestTransferRules, type TransferSignal } from '../lib/transferSuggestions';
-import { withoutOutlays } from '../lib/segments';
+import { withoutOutlays } from '../lib/outlays';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
@@ -71,18 +71,20 @@ export function CategoryRules() {
 
   return (
     <Card id={RULES_ANCHOR} padding="lg" className="md:col-span-12">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="w-full flex items-center justify-between gap-3 text-left"
-        aria-expanded={open}
-      >
-        <SectionLabel icon={<Tags />}>{t.budgetPage.rulesTitle}</SectionLabel>
-        <span className="flex items-center gap-2 text-[13px] shrink-0" style={{ color: 'var(--text-2)' }}>
-          {count} {t.budgetPage.rulesCount}
-          <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
-        </span>
-      </button>
+      <h2>
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="w-full flex items-center justify-between gap-3 text-left"
+          aria-expanded={open}
+        >
+          <SectionLabel icon={<Tags />}>{t.budgetPage.rulesTitle}</SectionLabel>
+          <span className="flex items-center gap-2 text-[13px] shrink-0" style={{ color: 'var(--text-2)' }}>
+            {count} {t.budgetPage.rulesCount}
+            <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+          </span>
+        </button>
+      </h2>
 
       {open && (
         <div className="mt-4">
@@ -132,7 +134,7 @@ export function CategoryRules() {
                 const label = isCategoryKey(rule.category) ? t.categoryLabels[rule.category] : rule.category;
                 return (
                   <li key={rule.id} className="flex items-center gap-2 text-[13px]">
-                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: meta?.color ?? 'var(--text-3)' }} />
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: meta?.color ?? 'var(--chart-6)' }} />
                     <span className="font-mono text-[var(--text-1)] truncate">{rule.match}</span>
                     <span className="text-[var(--text-3)]">→</span>
                     <span className="text-[var(--text-2)]">{label}</span>

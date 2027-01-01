@@ -43,6 +43,7 @@
             }
           ],
           "debts": [],
+          "debtsRecorded": false,
           "assumptions": null
         },
         "after": {
@@ -65,6 +66,7 @@
             }
           ],
           "debts": [],
+          "debtsRecorded": false,
           "assumptions": {
             "savingsTargetPercent": 20,
             "growthReturnRate": 6,
@@ -239,7 +241,6 @@
           },
           "housingMode": "homeowner",
           "source": "manual",
-          "debts": [],
           "assumptions": {
             "savingsTargetPercent": 20,
             "growthReturnRate": 6,

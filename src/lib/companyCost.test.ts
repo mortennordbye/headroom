@@ -57,6 +57,25 @@ describe('norwegianCalendar', () => {
   });
 });
 
+describe('on-call the pension plan leaves out', () => {
+  const m = model();
+  const less = { ...ctx, ownOtpLeftOut: 24_000 };
+  // 5 % OTP and 14.1 % AGA on it.
+  const saved = 24_000 * 0.05 * 1.141;
+
+  it('lowers only your own cost, and by the same amount at any salary', () => {
+    const all = calcCompany(m, ctx), part = calcCompany(m, less);
+    expect(all.you.ownCost - part.you.ownCost).toBeCloseTo(saved, 6);
+    expect(part.groups).toEqual(all.groups);
+    expect(part.ebit).toBe(all.ebit);
+    const a = youEconomics(m, ctx, all), b = youEconomics(m, less, part);
+    expect(b.keep - a.keep).toBeCloseTo(saved, 6);
+    expect(b.raise.cost).toBeCloseTo(a.raise.cost, 6);
+    // The ceiling is still the salary where nothing is kept.
+    expect(youEconomics(m, less, part, b.ceilingGross!).keep).toBeCloseTo(0, 0);
+  });
+});
+
 describe('companyHours', () => {
   it('derives paid and available hours from the 2026 calendar', () => {
     const h = companyHours(model(), 2026, 7.5);
@@ -132,7 +151,7 @@ describe('test rules', () => {
   it('at break-even utilization EBIT is about 0', () => {
     const be = breakEvenUtilization(model(), ctx);
     expect(be).not.toBeNull();
-    const r = calcCompany(model(), ctx, { ...NEUTRAL_LEVERS, utilizationPp: be!.shiftPp });
+    const r = calcCompany(model(), ctx, { ...NEUTRAL_LEVERS, utilizationPp: be!.shiftPp! });
     expect(Math.abs(r.ebit)).toBeLessThan(1);
     expect(be!.utilizationPct).toBeGreaterThan(40);
     expect(be!.utilizationPct).toBeLessThan(calcCompany(model(), ctx).meanUtilizationPct);
@@ -378,8 +397,8 @@ describe('utilizationCurve', () => {
     // EBIT changes sign around the break-even x.
     const be = breakEvenUtilization(model(), ctx)!;
     const curve = utilizationCurve(model(), ctx);
-    const below = curve.filter((p) => p.utilizationPct < be.utilizationPct - 1e-6);
-    const above = curve.filter((p) => p.utilizationPct > be.utilizationPct + 1e-6);
+    const below = curve.filter((p) => p.utilizationPct < be.utilizationPct! - 1e-6);
+    const above = curve.filter((p) => p.utilizationPct > be.utilizationPct! + 1e-6);
     expect(below.every((p) => p.ebit < 0)).toBe(true);
     expect(above.every((p) => p.ebit > 0)).toBe(true);
   });

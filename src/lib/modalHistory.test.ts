@@ -54,6 +54,26 @@ describe('createModalHistory', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it('keeps a modal and its entry when its close returns false', () => {
+    const h = fakeHost();
+    const open = createModalHistory(h.host);
+    const under = vi.fn();
+    open(under);
+    const stay = vi.fn(() => false as const);
+    const release = open(stay);
+    for (let i = 1; i <= 3; i++) {
+      h.back();
+      expect(stay).toHaveBeenCalledTimes(i);
+      expect(h.depth()).toBe(2);
+    }
+    expect(under).not.toHaveBeenCalled();
+    release();
+    h.settle();
+    expect(h.depth()).toBe(1);
+    h.back();
+    expect(under).toHaveBeenCalledTimes(1);
+  });
+
   it('hands the entry over when one modal is swapped for another', () => {
     const h = fakeHost();
     const open = createModalHistory(h.host);

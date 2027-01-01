@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { calcMonthlyPayment } from './calculations';
 import { calcNorwegianTax } from './norwegianTax';
 import { parseLocaleNumber } from './validators';
@@ -13,8 +13,8 @@ describe('calcMonthlyPayment (property)', () => {
   // principal + rate stay fully adversarial doubles (a subnormal rate exercises
   // the denominator-underflow guard); the term is fuzzed as an integer, its real
   // domain (nedbetalingstid is always a whole number of years).
-  it('returns a finite, non-negative payment for any realistic loan', () => {
-    fc.assert(
+  it('returns a finite, non-negative payment for any realistic loan', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 1e12, noNaN: true, noDefaultInfinity: true }),
         fc.double({ min: 0, max: 1e6, noNaN: true, noDefaultInfinity: true }),
@@ -28,8 +28,8 @@ describe('calcMonthlyPayment (property)', () => {
     );
   });
 
-  it('never exceeds the principal in a single monthly payment for terms >= 1 year', () => {
-    fc.assert(
+  it('never exceeds the principal in a single monthly payment for terms >= 1 year', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 1, max: 1e12, noNaN: true, noDefaultInfinity: true }),
         fc.double({ min: 0, max: 30, noNaN: true, noDefaultInfinity: true }),
@@ -43,8 +43,8 @@ describe('calcMonthlyPayment (property)', () => {
 });
 
 describe('calcNorwegianTax (property)', () => {
-  it('keeps tax finite and within 0..gross for any income (incl. negatives)', () => {
-    fc.assert(
+  it('keeps tax finite and within 0..gross for any income (incl. negatives)', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: -1e7, max: 1e8, noNaN: true, noDefaultInfinity: true }),
         fc.double({ min: 0, max: 1e5, noNaN: true, noDefaultInfinity: true }),
@@ -65,8 +65,8 @@ describe('calcNorwegianTax (property)', () => {
 });
 
 describe('parseLocaleNumber (property)', () => {
-  it('never throws and returns NaN or a number for any string', () => {
-    fc.assert(
+  it('never throws and returns NaN or a number for any string', async () => {
+    await fc.assert(
       fc.property(fc.string(), (s) => {
         const n = parseLocaleNumber(s);
         expect(typeof n).toBe('number');
@@ -74,8 +74,8 @@ describe('parseLocaleNumber (property)', () => {
     );
   });
 
-  it('round-trips a finite number through its string form (comma or dot)', () => {
-    fc.assert(
+  it('round-trips a finite number through its string form (comma or dot)', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: -1e6, max: 1e6, noNaN: true, noDefaultInfinity: true }),
         (n) => {
@@ -91,9 +91,9 @@ describe('parseLocaleNumber (property)', () => {
 });
 
 describe('estimatedPropertyValue (property)', () => {
-  it('never yields NaN — returns null or a finite positive value for any inputs', () => {
+  it('never yields NaN — returns null or a finite positive value for any inputs', async () => {
     // fc.double() here intentionally includes NaN and +/-Infinity as adversarial inputs.
-    fc.assert(
+    await fc.assert(
       fc.property(fc.double(), fc.double(), (sqm, price) => {
         const v = estimatedPropertyValue(sqm, price);
         if (v !== null) {

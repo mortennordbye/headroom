@@ -16,6 +16,7 @@ const t = translations.nb;
 const CAR: Debt = { id: 'd-1', name: 'Billån', type: 'consumer', balance: 100_000, rate: 6, minPayment: 2_000 };
 
 const ctx = {
+  currentMonth: new Date(),
   t,
   lang: 'nb' as const,
   debts: [CAR] as Debt[],
@@ -23,6 +24,7 @@ const ctx = {
   assets: {},
   formatCurrency: (n: number) => `${Math.round(n)} kr`,
   fixedExpenses: [] as FixedExpense[],
+  currentMortgage: { fullBalance: 0, balance: 0, ratePct: 0, paymentTermMonths: 0, remainingMonths: 0, balanceAsOf: null, amortises: false },
 };
 
 vi.mock('../context/FinanceContext', () => ({ useFinance: () => ctx }));
@@ -99,5 +101,34 @@ describe('ExpenseDialog: a target the options do not list', () => {
     expect([...select().options].map(o => o.value)).toEqual(['mortgage', 'debt:d-1']);
     expect(select().hasAttribute('aria-invalid')).toBe(false);
     expect(save().debtId).toBe('d-1');
+  });
+});
+
+describe('ExpenseDialog: a serial loan', () => {
+  const SERIAL: Debt = { ...CAR, balance: 12_000, rate: 12, minPayment: 1_120, loanType: 'serial' };
+  const radio = (label: string) => [...document.querySelectorAll('label')].find(l => l.textContent === label)!.querySelector('input')!;
+  const linked: FixedExpense = { id: 'e-1', name: 'Avdrag', amount: 1_500, type: 'fixed', destinationKind: 'debt', debtId: 'd-1' };
+
+  it('keeps a stored fixed amount, and follows the loan when chosen', () => {
+    ctx.debts = [SERIAL];
+    open(linked);
+    expect(radio(t.expenseDialog.fixedAmount).checked).toBe(true);
+    act(() => { radio(t.expenseDialog.followLoan).click(); });
+    expect(save()).toMatchObject({ amount: 1_120, followsLoan: true });
+  });
+
+  it('keeps the posted amount of an expense that follows, and can go back to a fixed one', () => {
+    ctx.debts = [{ ...SERIAL, balance: 11_000, minPayment: 1_110 }];
+    open({ ...linked, amount: 1_120, followsLoan: true });
+    expect(save()).toMatchObject({ amount: 1_120, followsLoan: true });
+    onSave.mockReset();
+    act(() => { radio(t.expenseDialog.fixedAmount).click(); });
+    expect(save()).toMatchObject({ amount: 1_120, followsLoan: undefined });
+  });
+
+  it('offers no choice on an annuity loan', () => {
+    open(linked);
+    expect(document.querySelector('input[name="followsLoan"]')).toBeNull();
+    expect(save()).toMatchObject({ amount: 1_500, followsLoan: undefined });
   });
 });

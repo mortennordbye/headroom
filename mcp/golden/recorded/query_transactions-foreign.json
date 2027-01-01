@@ -1,0 +1,35 @@
+{
+  "id": "query_transactions-foreign",
+  "tool": "query_transactions",
+  "args": {
+    "text": "hotel"
+  },
+  "setup": {
+    "note": "a bank row in euro, converted to kr by the sync"
+  },
+  "isError": false,
+  "result": {
+    "count": 1,
+    "returned": 1,
+    "totalExpenses": 1063,
+    "totalIncome": 0,
+    "expensesByCategory": {
+      "travel": 1063
+    },
+    "transactions": [
+      {
+        "id": "<new-1>",
+        "date": "2026-12-09",
+        "description": "Hotel",
+        "amount": 1062.5,
+        "originalAmount": 100,
+        "originalCurrency": "EUR",
+        "category": "travel",
+        "kind": "expense",
+        "account": "a1b2c3d4:acc-1"
+      }
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
+}

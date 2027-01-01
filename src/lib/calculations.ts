@@ -1,5 +1,6 @@
-import { calcWealthTax, type Region } from './norwegianTax';
+import { calcWealthTax, type Region, type SpouseWealth } from './norwegianTax';
 import type { LoanData, TransitionData } from '../context/FinanceContext';
+import { loanMonths } from './loanTerm';
 import { mySaleProceeds } from './ownership';
 import { readCompaniesSummary, type CompaniesSummary } from './companies';
 
@@ -14,6 +15,19 @@ export function calcMonthlyPayment(principal: number, annualRate: number, years:
   // denominator to 0 (→ NaN/Infinity). At that point the loan is effectively
   // interest-free, so fall back to the straight-line payment.
   return Number.isFinite(payment) ? payment : principal / n;
+}
+
+/** How a loan is paid down. 'annuity' (annuitetslån): the same payment each
+ *  month. 'serial' (serielån): the same principal each month, so the payment
+ *  falls with the interest. Absent on stored data means annuity. */
+export type LoanType = 'annuity' | 'serial';
+
+/** The next monthly payment on a loan of either type (`calcMonthlyPayment` for
+ *  an annuity). A serial loan's is its highest: each later one is lower. */
+export function calcLoanPayment(principal: number, annualRate: number, years: number, loanType?: LoanType): number {
+  if (loanType !== 'serial') return calcMonthlyPayment(principal, annualRate, years);
+  const n = loanMonths(years, 'serial');
+  return n > 0 ? principal / n + principal * (annualRate / 100 / 12) : 0;
 }
 
 // Norwegian mortgage-lending limits (utlånsforskriften):
@@ -42,6 +56,7 @@ export function calcBorrowingCapacity(
   existingDebt: number,
   mortgageRatePct: number,
   termYears: number,
+  loanType?: LoanType,
 ): BorrowingCapacity {
   const income = Math.max(0, grossAnnualIncome);
   const eq = Math.max(0, equity);
@@ -52,7 +67,7 @@ export function calcBorrowingCapacity(
   const ltvBound = maxPriceFromLtv < maxPriceFromDebt;
   const debtAtMaxPrice = Math.max(0, maxPrice - eq);
   const stressRatePct = mortgageRatePct + STRESS_TEST_ADD_PCT;
-  const stressedMonthlyPayment = calcMonthlyPayment(debtAtMaxPrice, stressRatePct, termYears);
+  const stressedMonthlyPayment = calcLoanPayment(debtAtMaxPrice, stressRatePct, termYears, loanType);
   return {
     maxDebt, maxPriceFromDebt, maxPriceFromLtv, maxPrice, ltvBound,
     debtAtMaxPrice, stressRatePct, stressedMonthlyPayment,
@@ -68,17 +83,21 @@ export interface AmortizationYear {
 }
 
 /**
- * The annuity's year-by-year schedule. `extraMonthly` is extra principal paid
- * each month on top of the annuity (a plan's mortgage paydown,
+ * The loan's year-by-year schedule, worked out month by month. A serial loan
+ * (`loanType`) pays the same principal every month; the default is the annuity. `extraMonthly` is extra principal paid
+ * each month on top of that (a plan's mortgage paydown,
  * `mortgagePlanPaydown`): the payment stays the one priced on `principal` and
- * `years`, so the extra clears the loan early and the interest falls with the
- * balance. 0 (the default) gives the plain annuity.
+ * `years` (a serial loan's fixed principal too), so the extra clears the loan early and the interest falls with the
+ * balance. 0 (the default) gives the plain loan.
  */
 export function calcAmortizationSchedule(
   principal: number,
   annualRate: number,
   years: number,
   extraMonthly = 0,
+  loanType?: LoanType,
+  /** Payments in the first row, 0 to 12: fewer than 12 makes the later rows calendar years. */
+  firstYearMonths = 12,
 ): AmortizationYear[] {
   const monthlyRate = annualRate / 100 / 12;
   const monthlyPayment = calcMonthlyPayment(principal, annualRate, years);
@@ -86,16 +105,17 @@ export function calcAmortizationSchedule(
   let balance = principal;
   // Loop the term in months so a fractional-year term (12.25) runs all 147
   // payments; the last year row is then a partial year.
-  const n = Math.round(years * 12);
+  const n = loanMonths(years, loanType);
   const extra = Number.isFinite(extraMonthly) && extraMonthly > 0 ? extraMonthly : 0;
+  const serial = loanType === 'serial';
 
-  for (let y = 1; (y - 1) * 12 < n; y++) {
+  for (let y = 1, paid = 0; paid < n; y++) {
     let yearPrincipal = 0;
     let yearInterest = 0;
-    for (let m = 0; m < 12 && (y - 1) * 12 + m < n; m++) {
+    for (const end = Math.min(n, (y - 1) * 12 + firstYearMonths); paid < end; paid++) {
       if (balance < 0.01) break;
       const interest = balance * monthlyRate;
-      const principalPaid = Math.min(monthlyPayment - interest + extra, balance);
+      const principalPaid = Math.min((serial ? principal / n : monthlyPayment - interest) + extra, balance);
       yearInterest += interest;
       yearPrincipal += principalPaid;
       balance -= principalPaid;
@@ -373,7 +393,7 @@ export function calcTransitionNewLoan(
     | 'documentFee' | 'otherSaleCosts' | 'bridgeLoanRate' | 'bridgeMonths' | 'nextHomeOwnershipPct'>,
   /** The whole mortgage on the home being sold (`assets.houseDebt`). */
   mortgageBalance: number,
-  loan: Pick<LoanData, 'kjoepesum' | 'egenkapital' | 'rente' | 'nedbetalingstid' | 'termingebyr'>,
+  loan: Pick<LoanData, 'kjoepesum' | 'egenkapital' | 'rente' | 'nedbetalingstid' | 'termingebyr' | 'loanType'>,
   shares: { own: number; debt: number },
 ) {
   const saleProceeds = calcNetSaleProceeds(
@@ -391,7 +411,7 @@ export function calcTransitionNewLoan(
   const nextHomeShare = typeof pct === 'number' && Number.isFinite(pct) ? Math.min(1, Math.max(0, pct / 100)) : 1;
   const myPurchasePrice = loan.kjoepesum * nextHomeShare;
   const newLoanNeeded = Math.max(0, myPurchasePrice - totalEquityNew);
-  const newMonthlyPayment = calcMonthlyPayment(newLoanNeeded, loan.rente, loan.nedbetalingstid) + loan.termingebyr;
+  const newMonthlyPayment = calcLoanPayment(newLoanNeeded, loan.rente, loan.nedbetalingstid, loan.loanType) + loan.termingebyr;
   const totalTransactionCosts = saleProceeds.agentCost + transition.documentFee + transition.otherSaleCosts + bridgeCost;
   return {
     saleProceeds, bridgeCost, mySale, equityFromSale, totalEquityNew, nextHomeShare, myPurchasePrice,
@@ -413,16 +433,21 @@ export function calcHomeownerMortgageStatus(
   originalLoan: number,
   annualRate: number,
   yearsRemaining: number,
-  skattefradragssats: number
+  skattefradragssats: number,
+  loanType?: LoanType,
+  /** The year's interest when it is known better than the first 12 months from
+   *  now (`CurrentMortgage.yearInterest`: January to December). */
+  yearInterest?: number,
 ): HomeownerStatus {
   const monthlyRate = annualRate / 100 / 12;
-  const monthlyPaymentCalc = calcMonthlyPayment(currentBalance, annualRate, yearsRemaining);
+  const monthlyPaymentCalc = calcLoanPayment(currentBalance, annualRate, yearsRemaining, loanType);
   const monthlyInterest = currentBalance * monthlyRate;
   const monthlyPrincipal = monthlyPaymentCalc - monthlyInterest;
   // Tax deduction is based on the FIRST year's real interest (summed over the
   // amortizing 12 months), not month-1 interest extrapolated flat — the balance
   // (and thus interest) falls every month, so flat×12 overstates it.
-  const yearOneInterest = calcAmortizationSchedule(currentBalance, annualRate, yearsRemaining)[0]?.interestPaid
+  const yearOneInterest = yearInterest
+    ?? calcAmortizationSchedule(currentBalance, annualRate, yearsRemaining, 0, loanType)[0]?.interestPaid
     ?? monthlyInterest * 12;
   const annualTaxDeduction = yearOneInterest * (skattefradragssats / 100);
   const originalLoanRepaidPercent =
@@ -472,6 +497,8 @@ export interface WealthTaxProjectionConfig {
    *  equity in `houseByYear` to recover the home *market* value (equity + mortgage)
    *  and the total deductible debt. See `calcMortgageBalanceByYear`. */
   mortgageByYear: number[];
+  /** Pension accounts abroad in the wealth tax per year (`foreignWealthByYear`). Not in `total`. */
+  foreignWealthByYear?: number[];
   /** Only applies the drag under the Norwegian region ('no'); a no-op otherwise. */
   region: Region;
   /** Tax-year params for `calcWealthTax` (defaults to the current tax year, `taxYearNow()`). */
@@ -479,11 +506,13 @@ export interface WealthTaxProjectionConfig {
   /** The user's ownership share (0..1) when the house inputs are their share of a
    *  co-owned home; the 70 % threshold is then applied to the whole home. Default 1. */
   ownShare?: number;
+  /** A spouse taxed together with the user, held flat over the years. Unset: single. */
+  spouse?: SpouseWealth;
 }
 
 /**
  * The mortgage balance at the end of each year, index 0..years (year 0 is
- * `houseDebt`), not rounded. With a term it follows the annuity
+ * `houseDebt`), not rounded. With a term it follows the loan's schedule
  * (`calcAmortizationSchedule`, with `extraMonthly` extra principal a month) and
  * is 0 once paid off. With no term (≤ 0) the instalment is unknown, so the debt
  * is carried flat rather than vanished; only `extraMonthly` moves it then, as
@@ -496,11 +525,12 @@ function mortgageDebtByYear(
   loanTermYears: number,
   years: number,
   extraMonthly: number,
+  loanType?: LoanType,
 ): number[] {
   const extra = Number.isFinite(extraMonthly) && extraMonthly > 0 ? extraMonthly : 0;
   const schedule =
     houseDebt > 0 && loanTermYears > 0
-      ? calcAmortizationSchedule(houseDebt, loanRate, loanTermYears, extra)
+      ? calcAmortizationSchedule(houseDebt, loanRate, loanTermYears, extra, loanType)
       : [];
   const out: number[] = [];
   for (let y = 0; y <= years; y++) {
@@ -537,8 +567,9 @@ export function calcHouseEquityByYear(
   loanTermYears: number,
   years: number,
   extraMonthly = 0,
+  loanType?: LoanType,
 ): number[] {
-  const debt = mortgageDebtByYear(houseDebt, loanRate, loanTermYears, years, extraMonthly);
+  const debt = mortgageDebtByYear(houseDebt, loanRate, loanTermYears, years, extraMonthly, loanType);
   const equity: number[] = [];
   let value = houseValue;
   for (let y = 0; y <= years; y++) {
@@ -561,8 +592,9 @@ export function calcMortgageBalanceByYear(
   loanTermYears: number,
   years: number,
   extraMonthly = 0,
+  loanType?: LoanType,
 ): number[] {
-  return mortgageDebtByYear(houseDebt, loanRate, loanTermYears, years, extraMonthly)
+  return mortgageDebtByYear(houseDebt, loanRate, loanTermYears, years, extraMonthly, loanType)
     .map(debt => Math.round(Math.max(0, debt)));
 }
 
@@ -613,8 +645,9 @@ export function calcNetWorthProjectionByBucket(
         primaryHomeValue: Math.max(0, houseVal + mortgage),
         primaryHomeShare: wealthTax.ownShare ?? 1,
         shares: Math.max(0, stocks) + co.wealthShares,
-        otherAssets: Math.max(0, cash + crypto) + co.wealthOther,
+        otherAssets: Math.max(0, cash + crypto) + co.wealthOther + (wealthTax.foreignWealthByYear?.[y] ?? 0),
         debt: Math.max(0, mortgage + debtVal),
+        spouse: wealthTax.spouse,
       }, wealthTax.year).tax;
     }
     result.push({

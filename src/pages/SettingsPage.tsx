@@ -31,6 +31,7 @@ import {
   Bell,
   User,
 } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import {
   useFinance,
   useFinanceSettings,
@@ -60,6 +61,7 @@ import { parseLocaleNumber } from '../lib/validators';
 import { BankSyncCard } from '../components/BankSyncCard';
 import { CategoryRules } from '../components/CategoryRules';
 import { AuthSettings } from '../components/AuthSettings';
+import { SpouseTaxFields } from '../components/SpouseTaxFields';
 import { PaydayField } from '../components/PaydayField';
 import RemindersCard from '../components/RemindersCard';
 import PushDeviceCard from '../components/PushDeviceCard';
@@ -127,6 +129,7 @@ export default function SettingsPage() {
     touched,
     restoreSavingsTargetDefault,
   } = useFinance();
+  const { fmtPct } = usePct();
 
   // "Restore defaults" for the whole Assumptions card resets the growth rates
   // AND the savings target that sits alongside them (the context helper only
@@ -336,13 +339,13 @@ export default function SettingsPage() {
       </header>
 
       {/* Bento grid */}
-      <div data-tour="settings-all" className="grid grid-cols-1 md:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
         {/* ═══════ About you ═══════ */}
         <GroupHeading>{t.settings.groups.profile}</GroupHeading>
 
         {/* ──── Profile (span 12) ──── */}
         <Card padding="lg" className="md:col-span-12">
-          <SectionLabel icon={<User />}>{t.settings.profileSection.title}</SectionLabel>
+          <SectionLabel as="h2" icon={<User />}>{t.settings.profileSection.title}</SectionLabel>
           <p className="mt-1 mb-4 text-[13px]" style={{ color: 'var(--text-3)' }}>
             {t.settings.profileSection.desc}
           </p>
@@ -423,6 +426,7 @@ export default function SettingsPage() {
               .replace('{min}', String(profileBufferBand.minMonths))
               .replace('{max}', String(profileBufferBand.targetMonths))}
           </p>
+          <SpouseTaxFields />
           <div
             className="mt-5 pt-4 border-t flex items-center justify-between gap-3 flex-wrap"
             style={{ borderColor: 'var(--border)' }}
@@ -441,7 +445,7 @@ export default function SettingsPage() {
 
         {/* ──── Context notes for the AI assistant (span 12) ──── */}
         <Card padding="lg" className="md:col-span-12" data-tour="settings-ai-context">
-          <SectionLabel icon={<Sparkles />}>{t.settings.aiContextSection.title}</SectionLabel>
+          <SectionLabel as="h2" icon={<Sparkles />}>{t.settings.aiContextSection.title}</SectionLabel>
           <p className="mt-1 mb-4 text-[13px]" style={{ color: 'var(--text-3)' }}>
             {t.settings.aiContextSection.desc}
           </p>
@@ -465,7 +469,7 @@ export default function SettingsPage() {
         {/* ──── Currency (span 7) ──── */}
         <Card padding="lg" className="md:col-span-7">
           <div className="flex items-center justify-between gap-4 flex-wrap">
-            <SectionLabel icon={<Coins />}>{t.settings.currency}</SectionLabel>
+            <SectionLabel as="h2" icon={<Coins />}>{t.settings.currency}</SectionLabel>
             <RestoreDefaultsButton label={t.settings.restoreDefaults} onRestore={() => setNokToUsd(DEFAULT_NOK_TO_USD)} />
           </div>
           <p className="mt-2 text-[13px]" style={{ color: 'var(--text-2)' }}>
@@ -597,7 +601,7 @@ export default function SettingsPage() {
 
         {/* ──── Language (span 5) ──── */}
         <Card padding="lg" className="md:col-span-5 flex flex-col">
-          <SectionLabel icon={<Languages />}>{t.settings.language}</SectionLabel>
+          <SectionLabel as="h2" icon={<Languages />}>{t.settings.language}</SectionLabel>
           <p className="mt-2 text-[13px]" style={{ color: 'var(--text-2)' }}>
             {t.settings.languageDesc}
           </p>
@@ -624,7 +628,7 @@ export default function SettingsPage() {
         <Card padding="lg" className="md:col-span-12">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
-              <SectionLabel icon={<Globe />}>{t.settings.region}</SectionLabel>
+              <SectionLabel as="h2" icon={<Globe />}>{t.settings.region}</SectionLabel>
               <p className="mt-2 text-[13px]" style={{ color: 'var(--text-2)' }}>
                 {t.settings.regionDesc}
               </p>
@@ -671,6 +675,7 @@ export default function SettingsPage() {
                 <div className="flex items-center gap-3">
                   <input
                     type="range"
+                    aria-label={t.settings.customTaxRate}
                     min={0}
                     max={70}
                     step={1}
@@ -680,7 +685,7 @@ export default function SettingsPage() {
                     style={{ background: 'color-mix(in srgb, var(--text-3) 18%, transparent)' }}
                   />
                   <span className="font-mono text-[14px] font-semibold w-14 text-right" style={{ color: 'var(--accent)' }}>
-                    {customTaxRatePct}%
+                    {fmtPct(customTaxRatePct)}
                   </span>
                 </div>
                 <RestoreDefaultsButton label={t.settings.restoreDefaults} onRestore={restoreCustomTaxRateDefault} className="-ml-3" />
@@ -691,7 +696,7 @@ export default function SettingsPage() {
 
         {/* ──── Navigation (span 12) ──── */}
         <Card padding="lg" className="md:col-span-12">
-          <SectionLabel icon={<LayoutGrid />}>{t.settings.navVisibility}</SectionLabel>
+          <SectionLabel as="h2" icon={<LayoutGrid />}>{t.settings.navVisibility}</SectionLabel>
           <p className="mt-2 text-[13px]" style={{ color: 'var(--text-2)' }}>
             {t.settings.navVisibilityDesc}
           </p>
@@ -725,7 +730,7 @@ export default function SettingsPage() {
         <Card padding="lg" className="md:col-span-12">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
-              <SectionLabel icon={<Sliders />}>{t.settings.growthSavings}</SectionLabel>
+              <SectionLabel as="h2" icon={<Sliders />}>{t.settings.growthSavings}</SectionLabel>
               <p className="mt-2 text-[13px]" style={{ color: 'var(--text-2)' }}>
                 {t.settings.growthSavingsDesc}
               </p>
@@ -794,7 +799,7 @@ export default function SettingsPage() {
         <Card padding="lg" className="md:col-span-12">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
-              <SectionLabel icon={<CalendarClock />}>{t.settings.payday}</SectionLabel>
+              <SectionLabel as="h2" icon={<CalendarClock />}>{t.settings.payday}</SectionLabel>
               <p className="mt-2 text-[13px] max-w-2xl" style={{ color: 'var(--text-2)' }}>
                 {t.settings.paydayDesc}
               </p>
@@ -805,7 +810,7 @@ export default function SettingsPage() {
 
         {/* ──── Balance automations master switch (span 12) ──── */}
         <Card padding="lg" className="md:col-span-12">
-          <SectionLabel icon={<RefreshCw />}>{t.settings.automation.title}</SectionLabel>
+          <SectionLabel as="h2" icon={<RefreshCw />}>{t.settings.automation.title}</SectionLabel>
           <div className="mt-3">
             <ToggleRow
               label={t.settings.automation.toggleLabel}
@@ -837,7 +842,7 @@ export default function SettingsPage() {
         <Card padding="lg" className="md:col-span-12" data-tour="settings-data">
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div>
-              <SectionLabel icon={<Database />}>{t.settings.dataManagement}</SectionLabel>
+              <SectionLabel as="h2" icon={<Database />}>{t.settings.dataManagement}</SectionLabel>
               <p className="mt-2 text-[13px]" style={{ color: 'var(--text-2)' }}>
                 {t.settings.dataDesc}
               </p>
@@ -1097,7 +1102,7 @@ export default function SettingsPage() {
         <Card padding="lg" className="md:col-span-12">
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div>
-              <SectionLabel icon={<MonitorPlay />}>
+              <SectionLabel as="h2" icon={<MonitorPlay />}>
                 {demoLocked ? t.settings.demoPublicTitle : t.settings.demoTitle}
               </SectionLabel>
               <p className="mt-2 text-[13px] max-w-2xl" style={{ color: 'var(--text-2)' }}>
@@ -1161,7 +1166,7 @@ export default function SettingsPage() {
         <Card padding="lg" className="md:col-span-12">
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div>
-              <SectionLabel icon={<AlertTriangle />}>{t.settings.resetTitle}</SectionLabel>
+              <SectionLabel as="h2" icon={<AlertTriangle />}>{t.settings.resetTitle}</SectionLabel>
               <p className="mt-2 text-[13px] max-w-2xl" style={{ color: 'var(--text-2)' }}>
                 {t.settings.resetDesc}
               </p>
@@ -1222,7 +1227,7 @@ export default function SettingsPage() {
         <Card padding="lg" className="md:col-span-12">
           <div className="flex items-start gap-4 flex-wrap justify-between">
             <div>
-              <SectionLabel icon={<Info />}>{t.settings.about}</SectionLabel>
+              <SectionLabel as="h2" icon={<Info />}>{t.settings.about}</SectionLabel>
               <p className="mt-2 text-[13px] max-w-2xl" style={{ color: 'var(--text-2)' }}>
                 {t.settings.aboutDesc}
               </p>
@@ -1364,6 +1369,7 @@ export function RangeRow({
       </div>
       <input
         type="range"
+        aria-label={label}
         min={min}
         max={max}
         step={step}

@@ -3,7 +3,7 @@
 // mapping.json, the tool + view/action names in mcp/ strings, and the guards
 // per action. Writes run against a blob in memory, never a server.
 
-import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
 
 // No call may reach a real server: an address where nothing listens, and every outside call below is mocked.
 vi.hoisted(() => { process.env.HEADROOM_URL = 'http://127.0.0.1:9'; });
@@ -13,9 +13,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { ExportPayload } from '../../src/context/FinanceContext';
+import type { BackfillResult } from '../../src/lib/bankBackfill';
 import { addMonthsKey, osloMonthKey } from '../../src/lib/date';
 import { fullFixture } from '../fixture';
-import { BANK_ACCOUNT_KEY, BANK_CONNECTION_ID, startData } from '../golden/cases';
+import { BANK_ACCOUNT_KEY, BANK_CONNECTION_ID, GOLDEN_NOW, startData } from '../golden/cases';
 import { TASKS, type Call } from '../eval/tasks';
 import { companyContext } from '../derive';
 import { createPlanTransfers, setupCompanyQuick } from '../mutations';
@@ -29,6 +30,9 @@ let serverRev = 1;
 /** What the server's bank sync does: by default it finds nothing new and keeps the rev. */
 const nothingNew = (): { added: number; fetched: number; total: number; rev: number } => ({ added: 0, fetched: 0, total: 0, rev: serverRev });
 let bankSync = nothingNew;
+/** What the server's re-fetch of older rows does: by default nothing is missing. */
+const nothingMissing = (): BackfillResult => ({ filled: [], uncertain: 0, cards: 0, banks: [], olderRows: { missing: 0, banks: [] }, dailyTransactions: blob.dailyTransactions, rev: serverRev, prevRev: serverRev });
+let backfill = nothingMissing;
 /** The bank status the server would give: one connection with one account (the golden start data's). */
 const bankStatus = () => ({
   linked: true, autoSyncDaily: false, syncLog: [],
@@ -53,10 +57,11 @@ vi.mock('../client', async (orig) => ({
   getBankStatus: () => Promise.resolve(bankStatus()),
   setBankAutoSync: (enabled: boolean) => Promise.resolve({ ...bankStatus(), autoSyncDaily: enabled }),
   syncBank: () => Promise.resolve(bankSync()),
+  backfillBank: () => Promise.resolve(backfill()),
   disconnectBank: () => Promise.resolve({ removed: 1, status: { ...bankStatus(), connections: [] } }),
   listHistory: () => Promise.resolve(history),
   getHistoryRevision: (rev: number) => Promise.resolve({ rev, ts: '2026-12-01T10:00:00.000Z', content: blob }),
-  undoRevision: (rev: number) => Promise.resolve({ rev: 2, undid: rev, keys: ['goals'] }),
+  undoRevision: (rev: number) => Promise.resolve({ rev: 2, undid: rev, keys: ['goals'], skipped: [] }),
   restoreRevision: (rev: number) => Promise.resolve({ rev: 2, restoredFrom: rev }),
   getMarketStatus: () => Promise.resolve({ enabled: marketOn }),
   importMarketListings: (listings: unknown[]) => Promise.resolve({ added: listings.length, updated: 0, priceChanges: [] }),
@@ -115,6 +120,10 @@ const call = async (name: string, args: Record<string, unknown>) => {
   const r = (await mcp.callTool({ name, arguments: args })) as Result;
   return { isError: !!r.isError, text: r.content.map((c) => c.text).join('\n') };
 };
+
+// The examples and the golden start data name months of their own, so the clock is the golden tests'.
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(GOLDEN_NOW) }); });
+afterAll(() => { vi.useRealTimers(); });
 
 beforeAll(async () => {
   if (BASE_URL !== 'http://127.0.0.1:9') throw new Error(`the MCP client talks to ${BASE_URL}`);
@@ -230,7 +239,18 @@ function withAccounts(b: ExportPayload): ExportPayload {
   return b;
 }
 
+/** A billed-hours row, which most users do not have. */
+function withBilledHours(b: ExportPayload): ExportPayload {
+  b.billedHours = [{ id: 'bh1', jobId: 'j1', periodMonth: '2026-11', hours: 120, rate: 1200 }];
+  return b;
+}
+
 /** A gain review waits (after a posting into the portfolio). */
+function withInsuranceSpend(b: ExportPayload): ExportPayload {
+  b.dailyTransactions.push({ id: 'x1', date: '2026-12-03', description: 'Demo insurer', amount: 1200, category: 'insurance', kind: 'expense' });
+  return b;
+}
+
 function withGainReview(b: ExportPayload): ExportPayload {
   b.assets.gainReviewMonth = osloMonthKey();
   b.assets.gainReviewAmount = 5000;
@@ -339,7 +359,7 @@ describe('the superRefine on the top object', () => {
       }
     }
     expect(bad).toEqual([]);
-  });
+  }, 30_000); // one tool call per field and probe value: grows with every new field
 
   it('delete_record kind transaction: one id, or ids with confirm above 20', async () => {
     blob = startData();
@@ -419,6 +439,33 @@ describe('rows a read returns are taken back by the write', () => {
     expect(blob.assets.bufferEarmarks).toEqual(stored);
   });
 
+  it('get_pension settings.foreignPensions back into edit_pension', async () => {
+    blob = startData();
+    blob.pension!.foreignPensions = [
+      { id: 'fp-1', name: '401(k)', country: 'USA', kind: 'account', amount: 400000, startAge: 65, growthRate: 5, payoutYears: 20, tax: 'percent', taxPct: 15, inWealthTax: true, currency: 'USD', foreignAmount: 40000 },
+      { id: 'fp-2', name: 'State pension', country: 'UK', kind: 'income', amount: 6000, per: 'month', startAge: 67, tax: 'pension' },
+    ];
+    const stored = structuredClone(blob.pension!.foreignPensions);
+    const read = JSON.parse((await call('get_pension', {})).text) as { settings: { foreignPensions: Record<string, unknown>[] } };
+    const r = await call('edit_pension', { foreignPensions: read.settings.foreignPensions, retirementAge: 68 });
+    expect(r.isError, r.text).toBe(false);
+    expect(blob.pension!.foreignPensions).toEqual(stored);
+    expect(JSON.parse(r.text)).not.toHaveProperty('warning');
+    // A row left out is deleted, and the result says which.
+    const one = JSON.parse((await call('edit_pension', { foreignPensions: [read.settings.foreignPensions[1]] })).text) as { warning?: string };
+    expect(one.warning).toMatch(/removed: "401\(k\)" \(id fp-1\)/);
+    expect(one.warning).not.toMatch(/State pension/);
+  });
+
+  it('a foreign pension row an import left without a name or country goes back as it is read', async () => {
+    blob = startData();
+    blob.pension!.foreignPensions = [{ id: 'fp-1', name: '', country: '', kind: 'income', amount: 6000, per: 'month', startAge: 67, tax: 'pension' }];
+    const read = JSON.parse((await call('get_pension', {})).text) as { settings: { foreignPensions: Record<string, unknown>[] } };
+    const r = await call('edit_pension', { foreignPensions: read.settings.foreignPensions.map((f) => ({ ...f, amount: 7000 })) });
+    expect(r.isError, r.text).toBe(false);
+    expect(blob.pension!.foreignPensions).toMatchObject([{ id: 'fp-1', name: '–', country: '–', amount: 7000 }]);
+  });
+
   it('get_company_model model.owners and model.salaryTarget back into edit_company_model action update_model_settings', async () => {
     blob = startData();
     blob.companyModel!.owners = [
@@ -444,12 +491,37 @@ describe('rows a read returns are taken back by the write', () => {
 describe('rows the life-area reads return are taken back by the write', () => {
   it('get_housing view mortgage ownership.coOwners back into edit_mortgage action set_co_owners', async () => {
     blob = startData();
-    const stored = [{ id: 'coo-1', name: 'Partner', ownershipPct: 30, debtSharePct: 20, since: '2020-01' }];
+    const stored = [{ id: 'coo-1', name: 'Partner', ownershipPct: 30, debtSharePct: 20, spouse: true as const, since: '2020-01' }];
     blob.assets.coOwners = structuredClone(stored);
     const read = JSON.parse((await call('get_housing', { view: 'mortgage' })).text) as { ownership: { coOwners: unknown[] } };
     const r = await call('edit_mortgage', { action: 'set_co_owners', co_owners: { coOwners: read.ownership.coOwners } });
     expect(r.isError, r.text).toBe(false);
     expect(blob.assets.coOwners).toEqual(stored);
+  });
+
+  it('says that an interest part does nothing until the spouse is marked', async () => {
+    blob = startData();
+    const row = { id: 'coo-1', name: 'Partner', ownershipPct: 50, since: '2020-01' };
+    blob.assets.coOwners = [row];
+    const first = JSON.parse((await call('edit_settings', { action: 'set_profile', profile: { civilStatus: 'married', interestSharePct: 80 } })).text) as { warning?: string };
+    expect(first.warning).toMatch(/no co-owner is marked as the spouse/);
+    // Read back: the stored part, and that it is not used.
+    const profile = async () => (JSON.parse((await call('get_overview', { view: 'overview' })).text) as { profile: Record<string, unknown> }).profile;
+    expect(await profile()).toMatchObject({ interestSharePct: 80, interestShareUsed: false });
+    const marked = JSON.parse((await call('edit_mortgage', { action: 'set_co_owners', co_owners: { coOwners: [{ ...row, spouse: true }] } })).text) as object;
+    expect(marked).not.toHaveProperty('warning');
+    expect(await profile()).toMatchObject({ interestSharePct: 80, interestShareUsed: true });
+    const unmarked = JSON.parse((await call('edit_mortgage', { action: 'set_co_owners', co_owners: { coOwners: [row] } })).text) as { warning?: string };
+    expect(unmarked.warning).toMatch(/no co-owner is marked/);
+  });
+
+  it('get_history view history_gaps debts (with name and level) back into edit_assets action fill_history', async () => {
+    blob = startData();
+    const read = JSON.parse((await call('get_history', { view: 'history_gaps' })).text) as { groups: unknown[] };
+    const [group] = read.groups as { from: string; to: string; debts: Record<string, unknown>[] }[];
+    const r = await call('edit_assets', { action: 'fill_history', history_fill: { from: group.from, to: group.to, debts: group.debts, totalHasDebt: false } });
+    expect(r.isError, r.text).toBe(false);
+    expect(blob.balanceSnapshots!['2026-06'].debts).toHaveLength(group.debts.length);
   });
 
   it('get_assets view summary history savingsAccounts and debts (with name) back into edit_assets action set_history_month', async () => {
@@ -530,6 +602,33 @@ describe('rows a read returns are taken back by the write', () => {
     const { revisions } = JSON.parse((await call('get_history', { view: 'revisions' })).text) as { revisions: { rev: number }[] };
     const undone = await call('undo', { action: 'undo', revision: { rev: revisions[0].rev } });
     expect(undone.isError, undone.text).toBe(false);
+  });
+});
+
+describe('bank action fill_older_rows', () => {
+  afterEach(() => { backfill = nothingMissing; });
+
+  it('says how many rows were filled in, how many now are transfers, and the one rev to undo', async () => {
+    blob = startData();
+    serverRev = 50;
+    const own = { account: BANK_ACCOUNT_KEY, accountNumber: '12345678903' };
+    blob.dailyTransactions.push(
+      { id: 'eb-demo-s', date: '2026-12-01', description: 'Interest', amount: 5, kind: 'income', account: 'a1b2c3d4:acc-2', accountNumber: '12345678911' },
+      { id: 'eb-demo-m', date: '2026-02-01', description: 'Move', amount: 900, kind: 'expense', ...own, counterpartyAccountNumber: '12345678911' },
+      { id: 'eb-demo-old', date: '2024-02-01', description: 'Shop', amount: 90, kind: 'expense' },
+    );
+    backfill = () => ({
+      filled: [{ id: 'eb-demo-m', fields: ['account', 'accountNumber', 'counterpartyAccountNumber'] }], uncertain: 2, cards: 3,
+      banks: [{ bank: 'Demo Bank', status: 'ok', from: '2026-01-02', older: 1, retryAt: null }], olderRows: { missing: 1, banks: [] }, dailyTransactions: blob.dailyTransactions, rev: 51, prevRev: 50,
+    });
+    expect(JSON.parse((await call('bank', { action: 'fill_older_rows' })).text)).toEqual({
+      ok: true, filled: 1, nowTransfers: 1, uncertain: 2, leftForCard: 3, stillMissing: 1, banks: [{ bank: 'Demo Bank', status: 'ok', from: '2026-01-02', older: 1, retryAt: null }],
+      rev: 51, undo: 'undo action undo with rev 51 takes all of it back',
+    });
+  });
+
+  it('names no rev to undo when nothing changed', async () => {
+    expect(JSON.parse((await call('bank', { action: 'fill_older_rows' })).text)).toMatchObject({ filled: 0, undo: 'no row changed: nothing to undo' });
   });
 });
 
@@ -664,9 +763,13 @@ describe('guards stay per action', () => {
       'monthly_work action resolve_gain_review': withGainReview,
       'monthly_work action sync_plan_amounts': withPlanTransfers,
       'delete_record kind history_month': withManualMay,
+      'edit_income action update': withBilledHours,
+      'delete_record kind billed_hours': withBilledHours,
+      'edit_residences action complete_move': (b) => ({ ...b, housingMode: 'transitioning' }),
+      'edit_budget action dismiss_suggestion': withInsuranceSpend,
     };
-    // The examples whose change waits for the catch-up (a new housing mode, the BSU mark): refused while it waits, saved once nothing waits.
-    const WAITS = new Set(['edit_mortgage action set_mode', 'edit_mortgage action set_bsu_used']);
+    // The examples whose change waits for the catch-up (a new housing mode, the BSU mark, a completed move, a history fill from today's balances): refused while it waits, saved once nothing waits.
+    const WAITS = new Set(['edit_mortgage action set_mode', 'edit_mortgage action set_bsu_used', 'edit_residences action complete_move', 'edit_assets action fill_history']);
     const calls = allExamples().filter(([tool]) => tool === DELETE_TOOL || AREA_TOOLS.some((t) => t.name === tool && t.kind !== 'read'));
     for (const [tool, args] of calls) {
       const entry = entryOf(tool, args);
@@ -708,6 +811,7 @@ describe('guards stay per action', () => {
   it('a due posting refuses only the fields that change what posts; the other fields of the same action save', async () => {
     const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
       ['edit_mortgage', { action: 'update_mortgage', current_mortgage: { rente: 5.1 } }, { action: 'update_mortgage', current_mortgage: { accountLabel: 'Boliglån' } }],
+      ['edit_mortgage', { action: 'update_mortgage', current_mortgage: { rateHistory: [] } }, { action: 'update_mortgage', current_mortgage: { loanType: 'serial' } }],
       ['edit_assets', { action: 'update_balances', balances: { houseDebt: 2400000 } }, { action: 'update_balances', balances: { bufferAccount: 90000 } }],
       ['edit_mortgage', { action: 'set_mode', housing_mode: { mode: 'first_buyer' } }, { action: 'set_mode', housing_mode: { mode: 'homeowner' } }],
       ['edit_mortgage', { action: 'set_bsu_used', bsu_used: { used: true } }, { action: 'set_bsu_used', bsu_used: { used: false } }],

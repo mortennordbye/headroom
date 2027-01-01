@@ -1,4 +1,5 @@
 import React, { useMemo, useState, lazy, Suspense } from 'react';
+import { Link } from 'react-router';
 import {
   TrendingUp,
   Briefcase,
@@ -27,6 +28,8 @@ import {
   ReferenceLine,
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
+import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
+import { usePct } from '../hooks/usePct';
 import {
   useFinance,
   type Language,
@@ -35,6 +38,7 @@ import {
   type BonusEntry,
   type OvertimeEntry,
   type HoursSnapshot,
+  type BilledHoursEntry,
   type SalaryChangeType,
   type BonusType,
 } from '../context/FinanceContext';
@@ -44,6 +48,8 @@ import EditModal, { type ModalField } from '../components/EditModal';
 import ConfirmModal from '../components/ConfirmModal';
 import ChartTooltip from '../components/ChartTooltip';
 import { PaydayField } from '../components/PaydayField';
+import { BillingCard } from '../components/BillingCard';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { WageCalculator } from '../components/WageCalculator';
 import { TaxCardSection } from '../components/TaxCardSection';
 import { bonusTypeLabels } from '../components/bonusTypeLabels';
@@ -53,10 +59,13 @@ import { calcTaxByRegion, calcMarginalTaxRate } from '../lib/norwegianTax';
 import { budgetTax } from '../lib/netIncome';
 import { restskattEstimate } from '../lib/restskatt';
 import { taxCardYearMonths } from '../lib/taxCardYear';
-import { currentMonthKey as localMonthKey, addMonthsKey, yearOf } from '../lib/date';
-import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, hoursVsHourlyByYear } from '../lib/salaryHistory';
-import { salaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
-import { formatSignedPct, formatAxisInt } from '../lib/format';
+import { wealthTaxFor } from '../lib/wealthTax';
+import { foreignTaxedWealth } from '../lib/foreignPension';
+import { currentMonthKey as localMonthKey, addMonthsKey, monthKeyFromDate, yearOf } from '../lib/date';
+import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, compByJobYear, hasMultiJobYear, hoursVsHourlyByYear } from '../lib/salaryHistory';
+import { invoicedOf } from '../lib/billing';
+import { mainSalaryAt, salaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
+import { formatAxisInt } from '../lib/format';
 import { isValidYearMonth, isOptionalYearMonth, isNonNegativeNumber, isNonEmpty, parseLocaleNumber } from '../lib/validators';
 import { ChartSkeleton } from '../components/ui/Skeleton';
 import { Card } from '../components/ui/Card';
@@ -69,14 +78,15 @@ import { SKATTEETATEN_IMPORT_HASH } from '../lib/skatteetaten/bookmarklet';
 import { decodeLinkPayload } from '../lib/bookmarklet/link';
 import { useImportHash } from '../hooks/useImportHash';
 import { intlLocale } from '../i18n/locale';
+import { loanYear } from '../lib/loanYear';
 
 const MoneyFlowSankey = lazy(() => import('../components/charts/MoneyFlowSankey'));
 const SkatteetatenImportModal = lazy(() => import('../components/SkatteetatenImportModal'));
 
 const CHANGE_TYPE_COLOR: Record<SalaryChangeType, string> = {
-  initial: 'var(--text-dim)',
+  initial: 'var(--chart-6)',
   raise: 'var(--positive)',
-  promotion: 'var(--violet)',
+  promotion: 'var(--teal)',
   job_change: 'var(--accent)',
   adjustment: 'var(--warning)',
 };
@@ -99,25 +109,39 @@ interface ConfirmConfig {
   danger?: boolean;
 }
 
-const assignBtn = 'inline-flex items-center px-3 h-8 rounded-[6px] text-[12px] font-semibold border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-3)] transition-colors';
+const assignBtn = 'inline-flex shrink-0 items-center px-3 h-8 rounded-[6px] text-[12px] font-semibold border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-3)] transition-colors';
+
+// Holiday pay on commission, overtime or bonus paid in a month after the job's last one.
+const paidAfterExit = (jobs: JobEntry[], p: { jobId: string; month: string }): boolean => {
+  const end = jobs.find(j => j.id === p.jobId)?.endDate;
+  return !!end && end < p.month;
+};
 
 const SalaryPage: React.FC = () => {
   const {
     t,
-    formatCurrency,
+    formatCurrencyShort: formatCurrency, formatCurrency: formatExact,
     jobs, addJob, updateJob, removeJob,
     salaries, addSalary, removeSalary,
     bonuses, updateBonus, removeBonus,
     overtime, updateOvertime, removeOvertime,
     hoursSnapshots, updateHoursSnapshot, removeHoursSnapshot,
+    billedHours, removeBilledHours,
     inflation, inflationStale, refreshInflation,
     wageStats, wageStatsStale, payslips,
-    region, customTaxRatePct, pension, annualMortgageInterest, bsuTaxCredit,
+    region, customTaxRatePct, pension, mortgageInterestFor, bsuTaxCredit,
     grossAnnualIncome, holidayPayFor, holidaySurplusFor, income,
-    lang, skatteetaten, taxCard,
+    lang, skatteetaten, taxCard, currentMonth, assets, totalDebt, spouseWealth,
+    housingMode, homeowner, residences,
   } = useFinance();
+  // The calculated net pay of this year is too low until that interest is typed on Bolig.
+  const priorInterestMissing = region === 'no' && housingMode === 'homeowner'
+    && yearOf(monthKeyFromDate(currentMonth)) === yearOf(localMonthKey()) && loanYear(homeowner, residences, localMonthKey()).priorMissing;
   const reduced = useReducedMotion();
+  const { fmtPct, fmtSignedPct } = usePct();
   const isGeneric = region === 'generic';
+  // Today's wealth at the figures of the month on screen's year, as the money flow taxes the salary.
+  const wealthTaxAnnual = isGeneric ? 0 : wealthTaxFor(assets, totalDebt, spouseWealth, currentMonth.getFullYear(), undefined, foreignTaxedWealth(pension.foreignPensions)).tax;
 
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [confirm, setConfirm] = useState<ConfirmConfig | null>(null);
@@ -146,6 +170,8 @@ const SalaryPage: React.FC = () => {
   const [recordEvent, setRecordEvent] = useState<{ target?: RecordEditTarget; initialType?: RecordType } | null>(null);
   // Salary-over-time card view: nominal trajectory vs real (inflation-adjusted) hourly.
   const [timelineView, setTimelineView] = useState<'nominal' | 'real'>('nominal');
+  // Total comp card view, offered only when a year has more than one job.
+  const [compView, setCompView] = useState<'job' | 'type'>('type');
   const [refreshingInflation, setRefreshingInflation] = useState(false);
   const handleRefreshInflation = async () => {
     setRefreshingInflation(true);
@@ -195,10 +221,12 @@ const SalaryPage: React.FC = () => {
       const hp = holidayPayFor(y);
       if (!hp || (!hp.jobChange && hp.exitPayouts.length === 0)) return [];
       // After a switch last year, the old job's exit payout is what covers the gap.
-      const exits = hp.exitPayouts.length > 0 || !hp.jobChange ? hp.exitPayouts : holidayPayFor(y - 1)?.exitPayouts ?? [];
+      // Holiday pay on pay made after the job ended is on top of those.
+      const atExit = hp.exitPayouts.some(p => !paidAfterExit(jobs, p));
+      const exits = atExit || !hp.jobChange ? hp.exitPayouts : [...(holidayPayFor(y - 1)?.exitPayouts ?? []), ...hp.exitPayouts];
       return [{ year: y, hp, exits }];
     });
-  }, [holidayPayFor, currentMonthKey]);
+  }, [holidayPayFor, currentMonthKey, jobs]);
   const jobName = (id: string) => {
     const job = jobs.find(j => j.id === id);
     return job?.employer || job?.role || t.salaryPage.overlapUnknownJob;
@@ -228,7 +256,7 @@ const SalaryPage: React.FC = () => {
   // deduction the budget uses (budgetTax), so it is the budget's net.
   const currentNetMonthly = current
     ? budgetTax(
-        { region, customTaxRatePct, ipsAnnualContribution: pension.ipsAnnualContribution, annualMortgageInterest, bsuCredit: bsuTaxCredit },
+        { region, customTaxRatePct, ipsAnnualContribution: pension.ipsAnnualContribution, annualMortgageInterest: mortgageInterestFor, bsuCredit: bsuTaxCredit },
         current.totalAnnual + holidaySurplusFor(yearOf(current.month)),
         yearOf(current.month),
       ).netMonthly
@@ -249,10 +277,9 @@ const SalaryPage: React.FC = () => {
   const trailingHourly = useMemo(() => {
     if (!current) return 0;
     const fromMonth = addMonthsKey(current.month, -11);
-    const window = series.filter(p => p.month >= fromMonth);
+    const window = series.filter(p => p.month >= fromMonth && p.jobs.length > 0);
     if (window.length === 0) return 0;
-    const baseGross = window.reduce((s, p) => s + p.monthlyGross, 0);
-    const onCallGross = window.reduce((s, p) => s + p.onCallMonthly, 0);
+    const jobGross = window.reduce((s, p) => s + p.jobs.reduce((x, j) => x + j.base + j.onCall, 0), 0);
     const bonusGross = bonuses
       .filter(b => b.date.slice(0, 7) >= fromMonth && b.date.slice(0, 7) <= current.month)
       .reduce((s, b) => s + b.amount, 0);
@@ -262,8 +289,8 @@ const SalaryPage: React.FC = () => {
     const otHours = overtime
       .filter(o => o.date.slice(0, 7) >= fromMonth && o.date.slice(0, 7) <= current.month)
       .reduce((s, o) => s + o.hours, 0);
-    const totalGross = baseGross + onCallGross + bonusGross + otGross;
-    const totalHours = window.reduce((s, p) => s + WEEKS_PER_MONTH * p.hoursPerWeek, 0) + otHours;
+    const totalGross = jobGross + bonusGross + otGross;
+    const totalHours = window.reduce((s, p) => s + WEEKS_PER_MONTH * p.workedHoursPerWeek, 0) + otHours;
     return totalHours > 0 ? totalGross / totalHours : 0;
   }, [current, series, bonuses, overtime]);
 
@@ -274,6 +301,9 @@ const SalaryPage: React.FC = () => {
   // ── Total comp by year ─────────────────────────────────────────
   const compByYear = useMemo(() => compByYearOf(series, bonuses, overtime), [series, bonuses, overtime]);
 
+  const compByJob = useMemo(() => compByJobYear(series, bonuses, overtime), [series, bonuses, overtime]);
+  const compPerJob = hasMultiJobYear(compByJob);
+
   // ── Next-review context: current baseline + CPI baselines ──────
   // The "baseline" is whatever currently sets your salary: a recent raise,
   // a promotion, or — after a job change — the starting salary of the new
@@ -281,7 +311,7 @@ const SalaryPage: React.FC = () => {
   const reviewContext = useMemo(() => {
     // The salary in effect today, not the last entry — a future-dated raise
     // isn't setting your pay yet and would skew the CPI-since-baseline maths.
-    const lastRaise = salaryAt(currentMonthKey, sortedSalaries);
+    const lastRaise = mainSalaryAt(currentMonthKey, sortedSalaries, jobs);
     if (!lastRaise) return null;
 
     const nowMonth = currentMonthKey;
@@ -325,7 +355,7 @@ const SalaryPage: React.FC = () => {
       cpiAsOf: cpiNowMonth,
       inflationOnlySalary,
     };
-  }, [sortedSalaries, cpiByMonth, inflation, currentMonthKey]);
+  }, [sortedSalaries, jobs, cpiByMonth, inflation, currentMonthKey]);
 
   // ── Per-entry % chips: salary vs prior entry, with CPI gap ─────
   const salaryChipsById = useMemo(() => {
@@ -407,6 +437,8 @@ const SalaryPage: React.FC = () => {
       { key: 'endDate', label: t.salary.endDate, type: 'monthpicker', pickerMode: 'month', value: existing?.endDate ?? '', placeholder: '2024-09' },
       { key: 'contractedHoursPerWeek', label: t.salary.contractedHours, type: 'number', value: (existing?.contractedHoursPerWeek ?? 37.5).toString() },
       { key: 'onCallAnnual', label: t.salary.onCallAnnual, type: 'number', value: (existing?.onCallAnnual ?? '').toString(), placeholder: '0' },
+      { key: 'billingRate', label: t.salary.billingRate, type: 'number', value: (existing?.billingRate ?? '').toString() },
+      { key: 'commissionPct', label: t.salary.commissionPct, type: 'number', value: (existing?.commissionPct ?? '').toString() },
     ];
     if (!existing) {
       fields.push({ key: 'initialSalary', label: t.salary.initialSalary, type: 'number', value: '', placeholder: '600000' });
@@ -448,6 +480,17 @@ const SalaryPage: React.FC = () => {
           setModal(prev => prev && { ...prev, error: t.salaryPage.errOnCallPositive });
           return;
         }
+        const optional = (raw: string | undefined) => ((raw ?? '').trim() === '' ? undefined : parseLocaleNumber(raw!, lang));
+        const billingRate = optional(vals.billingRate);
+        if (billingRate !== undefined && !(billingRate >= 0)) {
+          setModal(prev => prev && { ...prev, error: t.salaryPage.errBillingRatePositive });
+          return;
+        }
+        const commissionPct = optional(vals.commissionPct);
+        if (commissionPct !== undefined && !(commissionPct >= 0 && commissionPct <= 100)) {
+          setModal(prev => prev && { ...prev, error: t.salaryPage.errCommissionPct });
+          return;
+        }
         const initialSalaryRaw = vals.initialSalary?.trim() ?? '';
         let initialSalaryNum: number | null = null;
         if (!existing && initialSalaryRaw !== '') {
@@ -465,6 +508,8 @@ const SalaryPage: React.FC = () => {
           endDate: isValidYearMonth(vals.endDate) ? vals.endDate : null,
           contractedHoursPerWeek: parseLocaleNumber(vals.contractedHoursPerWeek, lang),
           onCallAnnual: onCallNum,
+          billingRate,
+          commissionPct,
         };
         if (existing) {
           updateJob(existing.id, payload);
@@ -513,14 +558,14 @@ const SalaryPage: React.FC = () => {
 
   // Clamp to the salary in effect *today* — the last entry may be a
   // future-dated raise, and the headline (`current`) is already clamped.
-  const activeSalary = salaryAt(currentMonthKey, sortedSalaries);
+  const activeSalary = mainSalaryAt(currentMonthKey, sortedSalaries, jobs);
   const currentJob = activeSalary ? jobsById.get(activeSalary.jobId) : undefined;
   const currentOnCallAnnual = currentJob?.onCallAnnual ?? 0;
 
   // Marginal rate on the next krone — the "is the extra shift worth it" number.
   // Norwegian model only; in generic mode the marginal rate is just the flat rate.
   const marginalRate = !isGeneric && current
-    ? calcMarginalTaxRate(current.totalAnnual, pension.ipsAnnualContribution, yearOf(current.month), annualMortgageInterest)
+    ? calcMarginalTaxRate(current.totalAnnual, pension.ipsAnnualContribution, yearOf(current.month), mortgageInterestFor(yearOf(current.month)))
     : null;
 
   // Restskatt early warning: withheld-to-date vs expected annual tax, projected
@@ -539,11 +584,11 @@ const SalaryPage: React.FC = () => {
       payslips,
       year,
       // The year's own tax figures, as the card's withholding uses that year's tables.
-      (gross) => calcTaxByRegion(gross, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, year).totalTax,
+      (gross) => calcTaxByRegion(gross, region, customTaxRatePct, pension.ipsAnnualContribution, mortgageInterestFor(year), bsuTaxCredit, year).totalTax,
       cardMonths,
       ameldingThrough,
     );
-  }, [isGeneric, payslips, currentMonthKey, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, taxCard, salaries, jobs, bonuses, overtime, holidayPayFor, ameldingThrough]);
+  }, [isGeneric, payslips, currentMonthKey, region, customTaxRatePct, pension.ipsAnnualContribution, mortgageInterestFor, bsuTaxCredit, taxCard, salaries, jobs, bonuses, overtime, holidayPayFor, ameldingThrough]);
 
   // Skatteetaten: where the payslips came from, and whether the skattekort's
   // forecast income is far from this year's projection.
@@ -575,9 +620,35 @@ const SalaryPage: React.FC = () => {
     { key: 'base', name: t.salaryPage.baseSalary, fill: 'url(#compBaseGradient)', legend: CHART.forest },
     { key: 'onCall', name: t.salary.onCallLabel, fill: 'url(#compOnCallGradient)', legend: CHART.forestLight },
     { key: 'bonus', name: t.salary.bonuses, fill: 'url(#compBonusGradient)', legend: CHART.teal },
+    { key: 'commission', name: t.salary.bonusTypeCommission, fill: CHART.brass, legend: CHART.brass },
     { key: 'overtime', name: t.salary.overtime, fill: 'url(#compOtGradient)', legend: CHART.slate },
   ] as const;
   const activeCompSeries = compSeries.filter(s => compByYear.some(r => (r[s.key] ?? 0) > 0));
+  const showJobs = compPerJob && compView === 'job';
+  // One series per job, first job at the bottom. Four colours; older jobs and
+  // rows without a job share the neutral ones on top.
+  const jobIdsPaid = [...new Set(compByJob.flatMap(r => Object.keys(r.byJob)))].filter(id => id !== '')
+    .sort((a, b) => (jobsById.get(a)?.startDate ?? '').localeCompare(jobsById.get(b)?.startDate ?? '') || a.localeCompare(b));
+  const JOB_COLORS = [CHART.forest, CHART.forestLight, CHART.teal, CHART.brass];
+  const ownSeries = jobIdsPaid.slice(-JOB_COLORS.length);
+  const otherJobIds = jobIdsPaid.slice(0, -JOB_COLORS.length);
+  const jobSeries = !showJobs ? [] : [
+    ...ownSeries.map((id, i) => {
+      const j = jobsById.get(id);
+      return { key: `job${i}`, ids: [id], name: j ? [j.employer, j.role].filter(Boolean).join(' — ') : t.salaryPage.overlapUnknownJob, fill: JOB_COLORS[i] };
+    }),
+    ...(otherJobIds.length > 0 ? [{ key: 'others', ids: otherJobIds, name: t.salary.compOtherJobs, fill: CHART.slate as string }] : []),
+    ...(compByJob.some(r => r.byJob['']) ? [{ key: 'none', ids: [''], name: t.salary.unassigned, fill: CHART.other as string }] : []),
+  ];
+  // The year's total sits on the topmost job paid that year (`<key>Total`).
+  const compJobData = compByJob.map(r => {
+    const parts = jobSeries.map(s => [s.key, s.ids.reduce((sum, id) => sum + (r.byJob[id] ?? 0), 0)] as const);
+    const top = parts.findLast(([, kr]) => kr > 0)?.[0];
+    return { year: r.year, ...Object.fromEntries(parts), ...(top ? { [`${top}Total`]: r.total } : {}) };
+  });
+  const compBars = showJobs
+    ? jobSeries.map(s => ({ key: s.key, name: s.name, fill: s.fill, legend: s.fill }))
+    : activeCompSeries.map(s => ({ key: s.key, name: s.name, fill: s.fill, legend: s.legend }));
   // Hours-vs-rate only says anything when weekly hours actually change over time;
   // with constant hours the chart is flat, so hide it (still shows for variable hours).
   const hoursVary = new Set(hoursVsHourly.map(d => Math.round(d.hoursPerWeek))).size > 1;
@@ -719,8 +790,8 @@ const SalaryPage: React.FC = () => {
                 <div key={year} className="space-y-1 text-[12px]" style={{ color: 'var(--text-2)' }}>
                   <SectionLabel>{year}</SectionLabel>
                   {exits.map((p) => (
-                    <p key={p.jobId}>
-                      {(p.month < currentMonthKey ? t.salaryPage.holidayJobChangeExitPast : t.salaryPage.holidayJobChangeExit)
+                    <p key={`${p.jobId}:${p.month}`}>
+                      {(paidAfterExit(jobs, p) ? t.salaryPage.holidayAfterExit : p.month < currentMonthKey ? t.salaryPage.holidayJobChangeExitPast : t.salaryPage.holidayJobChangeExit)
                         .replace('{job}', jobName(p.jobId))
                         .replace('{amount}', formatCurrency(Math.round(p.amount)))
                         .replace('{month}', p.month)}
@@ -772,67 +843,347 @@ const SalaryPage: React.FC = () => {
                   background: positive ? 'var(--positive-bg)' : 'var(--negative-bg)',
                 }}
               >
-                {positive ? '+' : ''}{pct.toFixed(0)}% {t.salary.vsNationalMedian}
+                {positive ? '+' : ''}{fmtPct(pct, 0)} {t.salary.vsNationalMedian}
               </span>
             );
           })()}
         />
         <SummaryTile
           label={t.salary.cumulativeGrowth}
-          value={formatSignedPct(cumulativeGrowthPct)}
+          value={fmtSignedPct(cumulativeGrowthPct)}
           sub={first ? `${t.salary.growthSinceFirst} ${first.month}` : ''}
           color={cumulativeGrowthPct >= 0 ? 'var(--positive)' : 'var(--negative)'}
         />
         {isGeneric ? (
           <SummaryTile
             label={t.salaryPage.yoySalary}
-            value={formatSignedPct(yoy?.salary)}
+            value={fmtSignedPct(yoy?.salary)}
             sub={first ? `${t.salary.growthSinceFirst} ${first.month}` : ''}
             color={yoy && yoy.salary >= 0 ? 'var(--positive)' : yoy ? 'var(--negative)' : undefined}
           />
         ) : (
           <SummaryTile
             label={t.salary.yoyVsInflation}
-            value={formatSignedPct(yoy?.salary)}
-            sub={yoy && yoy.cpi != null ? `${t.salaryPage.cpi} ${formatSignedPct(yoy.cpi)}` : ''}
+            value={fmtSignedPct(yoy?.salary)}
+            sub={yoy && yoy.cpi != null ? `${t.salaryPage.cpi} ${fmtSignedPct(yoy.cpi)}` : ''}
             chip={yoyChip != null ? (
               <span
                 className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold"
                 style={{ color: chipColor, background: chipBg }}
               >
-                {formatSignedPct(yoyChip, 1, 'pp')} · {yoyChip >= 0 ? t.salary.beatsCpi : t.salary.losesCpi}
+                {fmtSignedPct(yoyChip, 1, 'pp')} · {yoyChip >= 0 ? t.salary.beatsCpi : t.salary.losesCpi}
               </span>
             ) : undefined}
           />
         )}
         <SummaryTile
           label={t.salary.effectiveHourly}
-          value={current ? formatCurrency(trailingHourly) : '—'}
+          value={current ? formatExact(trailingHourly) : '—'}
           sub={current ? `${current.hoursPerWeek.toFixed(1)} ${t.common.hoursPerWeekUnit}` : ''}
         />
       </div>
 
-      {/* Wage-unit calculator — annual ↔ month/week/day/hour/minute/second. */}
-      <WageCalculator currentAnnual={current?.grossAnnual ?? grossAnnualIncome} />
+      {/* One box: each job is a lane with its events on a timeline spine */}
+      {(() => {
+        // Salary/hours are YYYY-MM, bonus/overtime YYYY-MM-DD — pad for a shared sort key.
+        const norm = (d: string) => (d.length === 7 ? `${d}-01` : d);
+        const salaryTypeLabel = (ct: SalaryChangeType) => ({
+          initial: t.salary.changeTypeInitial,
+          raise: t.salary.changeTypeRaise,
+          promotion: t.salary.changeTypePromotion,
+          job_change: t.salary.changeTypeJobChange,
+          adjustment: t.salary.changeTypeAdjustment,
+        } as Record<SalaryChangeType, string>)[ct];
+        const bonusTypeLabel = (bt: BonusType) => bonusTypeLabels(t.salary)[bt];
+        const salaryChip = (id: string): React.ReactNode => {
+          const chipData = salaryChipsById.get(id);
+          if (!chipData) return undefined;
+          const { pct, gap } = chipData;
+          const pctColor = pct >= 0 ? 'var(--positive)' : 'var(--negative)';
+          const pctBg = pct >= 0 ? 'var(--positive-bg)' : 'var(--negative-bg)';
+          return (
+            <span
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap"
+              style={{ color: pctColor, background: pctBg }}
+              title={gap != null ? `${fmtSignedPct(gap, 1, 'pp')} ${t.salary.vsCpi}` : undefined}
+            >
+              {fmtSignedPct(pct)}
+              {gap != null && (
+                <span style={{ color: gap >= 0 ? 'var(--positive)' : 'var(--warning)', opacity: 0.85 }}>
+                  ({fmtSignedPct(gap, 1, '')} {t.salary.vsCpi})
+                </span>
+              )}
+            </span>
+          );
+        };
+
+        const salaryEv = (s: SalaryEntry): TimelineEvent => ({
+          id: s.id, sortKey: norm(s.effectiveDate), year: s.effectiveDate.slice(0, 4),
+          accent: CHANGE_TYPE_COLOR[s.changeType], title: salaryTypeLabel(s.changeType),
+          chip: salaryChip(s.id), date: s.effectiveDate, notes: s.notes,
+          amount: formatCurrency(s.grossAnnual),
+          onEdit: () => openRecordEvent({ kind: 'salary', entry: s }),
+          onDelete: () => confirmDelete(s.effectiveDate, () => removeSalary(s.id)),
+        });
+        const bonusEv = (b: BonusEntry): TimelineEvent => ({
+          id: b.id, sortKey: norm(b.date), year: b.date.slice(0, 4), accent: b.type === 'commission' ? 'var(--brass)' : 'var(--teal)',
+          title: bonusTypeLabel(b.type), date: b.date, notes: b.notes,
+          amount: formatExact(b.amount),
+          onEdit: () => openRecordEvent({ kind: 'bonus', entry: b }),
+          onDelete: () => confirmDelete(b.date, () => removeBonus(b.id)),
+        });
+        const overtimeEv = (o: OvertimeEntry): TimelineEvent => ({
+          id: o.id, sortKey: norm(o.date), year: o.date.slice(0, 4), accent: 'var(--slate)',
+          title: `${t.salary.overtime} · ${o.hours} t`, date: o.date, notes: o.notes,
+          amount: formatExact(o.amount),
+          onEdit: () => openRecordEvent({ kind: 'overtime', entry: o }),
+          onDelete: () => confirmDelete(o.date, () => removeOvertime(o.id)),
+        });
+        const hoursEv = (h: HoursSnapshot): TimelineEvent => ({
+          id: h.id, sortKey: norm(h.periodMonth), year: h.periodMonth.slice(0, 4), accent: 'var(--chart-6)',
+          title: t.salary.hoursChange, date: h.periodMonth, notes: h.notes,
+          amount: `${h.actualHoursPerWeek}${t.common.hoursPerWeekUnit}`,
+          onEdit: () => openRecordEvent({ kind: 'hours', entry: h }),
+          onDelete: () => confirmDelete(h.periodMonth, () => removeHoursSnapshot(h.id)),
+        });
+
+        const billedEv = (h: BilledHoursEntry): TimelineEvent => ({
+          id: h.id, sortKey: norm(h.periodMonth), year: h.periodMonth.slice(0, 4), accent: 'var(--accent)',
+          title: `${t.salary.billedHours} · ${h.hours.toLocaleString(intlLocale(lang))} ${t.common.hourUnit}`, date: h.periodMonth, notes: h.notes,
+          amount: formatExact(invoicedOf(h)),
+          onEdit: () => openRecordEvent({ kind: 'billed', entry: h }),
+          onDelete: () => confirmDelete(h.periodMonth, () => removeBilledHours(h.id)),
+        });
+
+        const byDateDesc = (a: TimelineEvent, b: TimelineEvent) => b.sortKey.localeCompare(a.sortKey);
+        const jobEvents = (jobId: string): TimelineEvent[] => [
+          ...sortedSalaries.filter(s => s.jobId === jobId).map(salaryEv),
+          ...bonuses.filter(b => b.jobId === jobId).map(bonusEv),
+          ...overtime.filter(o => o.jobId === jobId).map(overtimeEv),
+          ...hoursSnapshots.filter(h => h.jobId === jobId).map(hoursEv),
+          ...billedHours.filter(h => h.jobId === jobId).map(billedEv),
+        ].sort(byDateDesc);
+        const unassignedEvents = [
+          ...bonuses.filter(b => !b.jobId).map(bonusEv),
+          ...overtime.filter(o => !o.jobId).map(overtimeEv),
+          ...hoursSnapshots.filter(h => !h.jobId).map(hoursEv),
+        ].sort(byDateDesc);
+        // Attribute every pre-jobId bonus/overtime row to the chosen job. Hours
+        // snapshots feed hoursAt, so each goes to the job active at its month
+        // instead (left unassigned if none was) and hourly figures don't move.
+        // Undo clears jobId on exactly the rows that were moved.
+        const bonusIds = bonuses.filter(b => !b.jobId).map(b => b.id);
+        const overtimeIds = overtime.filter(o => !o.jobId).map(o => o.id);
+        const hoursMoves = hoursSnapshots
+          .filter(h => !h.jobId)
+          .map(h => ({ id: h.id, jobId: jobIdForHoursSnapshot(h, sortedSalaries, jobs) }))
+          .filter((m): m is { id: string; jobId: string } => m.jobId != null);
+        const count = bonusIds.length + overtimeIds.length + hoursMoves.length;
+        const assignUnassigned = (job: JobEntry) => {
+          bonusIds.forEach(id => updateBonus(id, { jobId: job.id }));
+          overtimeIds.forEach(id => updateOvertime(id, { jobId: job.id }));
+          hoursMoves.forEach(m => updateHoursSnapshot(m.id, { jobId: m.jobId }));
+          setUndo({
+            message: t.salary.assignedAll.replace('{count}', String(count)),
+            onUndo: () => {
+              bonusIds.forEach(id => updateBonus(id, { jobId: undefined }));
+              overtimeIds.forEach(id => updateOvertime(id, { jobId: undefined }));
+              hoursMoves.forEach(m => updateHoursSnapshot(m.id, { jobId: undefined }));
+              setUndo(null);
+            },
+          });
+        };
+        const latestSalaryFor = (jobId: string): SalaryEntry | null => {
+          const list = sortedSalaries.filter(s => s.jobId === jobId);
+          return list.length ? list[list.length - 1] : null;
+        };
+        // Current jobs (no end date) first, then past jobs newest-started first.
+        const laneJobs = [...jobs].sort((a, b) => {
+          const ac = a.endDate ? 1 : 0, bc = b.endDate ? 1 : 0;
+          return ac !== bc ? ac - bc : b.startDate.localeCompare(a.startDate);
+        });
+
+        const renderTimeline = (events: TimelineEvent[]) => {
+          if (events.length === 0) {
+            return <p className="text-[12px] pl-6 pt-2" style={{ color: 'var(--text-3)' }}>{t.salary.noEntries}</p>;
+          }
+          let lastYear = '';
+          return (
+            <div className="relative mt-3 pl-6">
+              <div className="absolute left-[7px] top-2 bottom-2 w-px" style={{ background: 'var(--border)' }} />
+              {events.map(ev => {
+                const showYear = ev.year !== lastYear;
+                lastYear = ev.year;
+                return (
+                  <div key={ev.id}>
+                    {showYear && (
+                      <div className="text-[10px] font-mono font-semibold pt-2 pb-0.5" style={{ color: 'var(--text-3)' }}>{ev.year}</div>
+                    )}
+                    <div className="relative flex items-start justify-between gap-3 py-2 group">
+                      <span className="absolute left-[-21px] top-[13px] w-2 h-2 rounded-full" style={{ background: ev.accent, boxShadow: '0 0 0 2px var(--bg-card)' }} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap text-[13px] text-[var(--text-1)]">
+                          <span className="font-medium">{ev.title}</span>
+                          {ev.chip}
+                        </div>
+                        <div className="text-[11px] truncate" style={{ color: 'var(--text-2)' }}>{ev.date}{ev.notes ? ` · ${ev.notes}` : ''}</div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="text-[13px] font-mono font-semibold tabular-nums text-[var(--text-1)]">{ev.amount}</span>
+                        <button aria-label={`${t.edit} — ${ev.title}`} onClick={ev.onEdit} className="p-1.5 rounded-md text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--bg-elev)] transition-colors"><Edit2 size={13} /></button>
+                        <button aria-label={`${t.delete} — ${ev.title}`} onClick={ev.onDelete} className="p-1.5 rounded-md text-[var(--text-2)] hover:text-[var(--negative)] hover:bg-[var(--bg-elev)] transition-colors"><Trash2 size={13} /></button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        };
+
+        const renderLane = (job: JobEntry) => {
+          const nowKey = localMonthKey();
+          const isCurrent = !job.endDate && job.startDate.slice(0, 7) <= nowKey;
+          // The salary in effect today; one registered for later is shown as the next one.
+          const jobSalaries = sortedSalaries.filter(s => s.jobId === job.id);
+          const inEffect = salaryAt(nowKey, jobSalaries);
+          const latest = (job.endDate ? null : inEffect) ?? latestSalaryFor(job.id);
+          const next = !job.endDate && inEffect ? jobSalaries.find(s => s.effectiveDate > nowKey) : undefined;
+          const salaryLabel = job.endDate ? t.salary.endLabel
+            : inEffect || !latest ? t.salary.nowLabel : t.salary.fromMonth.replace('{month}', latest.effectiveDate);
+          const spark = sortedSalaries.filter(s => s.jobId === job.id).map(s => s.grossAnnual);
+          return (
+            <div key={job.id} className="rounded-[8px] border p-4" style={{ borderColor: isCurrent ? 'color-mix(in srgb, var(--accent) 35%, transparent)' : 'var(--border)' }}>
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--border)' }}>
+                <div className="min-w-0 max-sm:basis-full">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Briefcase size={14} className="text-[var(--text-3)] shrink-0 max-sm:hidden" />
+                    <span className="text-[14px] font-semibold text-[var(--text-1)]">{job.employer} — {job.role}</span>
+                    {isCurrent && (
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.08em] px-1.5 py-0.5 rounded-[4px]" style={{ color: 'var(--accent)', border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)' }}>{t.salary.currentJob}</span>
+                    )}
+                  </div>
+                  <div className="text-[11px] mt-1 flex items-center gap-2 flex-wrap" style={{ color: 'var(--text-2)' }}>
+                    <span>{job.startDate} → {job.endDate ?? t.salaryPage.now} · {job.contractedHoursPerWeek}{t.common.hoursPerWeekUnit}</span>
+                    {job.onCallAnnual != null && job.onCallAnnual > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold font-mono tabular-nums" style={{ color: 'var(--positive)', background: 'var(--positive-bg)' }} title={t.salary.onCallAnnual}>
+                        {t.salary.onCallLabel} {formatCurrency(job.onCallAnnual)}/{t.salaryPage.yearAbbr}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 shrink-0 max-sm:w-full">
+                  <span className="max-sm:hidden"><Sparkline values={spark} /></span>
+                  {latest && (
+                    <div className="sm:text-right max-sm:flex-1">
+                      <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-3)' }}>{salaryLabel}</div>
+                      <div className="text-[17px] font-mono font-semibold text-[var(--text-1)]">{formatCurrency(latest.grossAnnual)}</div>
+                      {next && (
+                        <div className="text-[12px]" style={{ color: 'var(--text-2)' }}>
+                          {t.salary.nextSalary.replace('{amount}', formatCurrency(next.grossAnnual)).replace('{month}', next.effectiveDate)}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <div className="flex sm:flex-col gap-1">
+                    <button aria-label={`${t.edit} — ${job.employer}`} onClick={() => openJobModal(job)} className="p-1.5 rounded-md text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--bg-elev)] transition-colors"><Edit2 size={13} /></button>
+                    <button aria-label={`${t.delete} — ${job.employer}`} onClick={() => confirmDelete(job.employer, () => removeJob(job.id))} className="p-1.5 rounded-md text-[var(--text-2)] hover:text-[var(--negative)] hover:bg-[var(--bg-elev)] transition-colors"><Trash2 size={13} /></button>
+                  </div>
+                </div>
+              </div>
+              {renderTimeline(jobEvents(job.id))}
+            </div>
+          );
+        };
+
+        return (
+          <Card padding="none" className="p-5 md:p-7 space-y-4">
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-[var(--border)] flex-wrap">
+              <div className="flex items-center gap-2 min-w-0">
+                <TrendingUp size={14} className="text-[var(--text-2)]" />
+                <SectionLabel as="h2">{t.salary.salaryAndJobs}</SectionLabel>
+              </div>
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <PaydayField />
+                <button
+                  onClick={() => openJobModal()}
+                  className="inline-flex items-center gap-1.5 px-3 h-8 rounded-[6px] text-[12px] font-semibold border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-3)] transition-colors"
+                >
+                  <Briefcase size={13} /> {t.salary.addJob}
+                </button>
+                {jobs.length > 0 && (
+                  <RecordEventButton label={t.salary.recordEvent} onClick={() => openRecordEvent()} />
+                )}
+              </div>
+            </div>
+
+            {jobs.length === 0 && (
+              <p className="text-[12px]" style={{ color: 'var(--text-3)' }}>{t.salary.noEntries}</p>
+            )}
+            {laneJobs.map(renderLane)}
+            {unassignedEvents.length > 0 && (
+              <div className="rounded-[8px] border p-4" style={{ borderColor: 'var(--border)' }}>
+                <div className="flex items-center justify-between gap-2 pb-3 border-b flex-wrap" style={{ borderColor: 'var(--border)' }}>
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{t.salary.unassigned}</span>
+                  {count > 0 && laneJobs.length === 1 && (
+                    <button onClick={() => assignUnassigned(laneJobs[0])} className={assignBtn}>
+                      {t.salary.assignAllTo.replace('{job}', laneJobs[0].employer)}
+                    </button>
+                  )}
+                  {count > 0 && laneJobs.length > 1 && (() => {
+                    const target = laneJobs.find(j => j.id === assignJobId) ?? laneJobs[0];
+                    return (
+                      <div className="flex items-center gap-2 min-w-0 max-w-full">
+                        <select
+                          aria-label={t.salary.assignAllLabel}
+                          value={target.id}
+                          onChange={(e) => setAssignJobId(e.target.value)}
+                          className="h-8 min-w-0 max-w-[14rem] bg-[var(--bg-raised)] border border-[var(--border)] rounded-[6px] px-2 text-[12px] text-[var(--text-1)] focus:outline-none focus:ring-2 focus:ring-[var(--positive)]"
+                        >
+                          {laneJobs.map(j => <option key={j.id} value={j.id}>{j.employer} — {j.role}</option>)}
+                        </select>
+                        <button onClick={() => assignUnassigned(target)} className={assignBtn}>{t.salary.assignAll}</button>
+                      </div>
+                    );
+                  })()}
+                </div>
+                {renderTimeline(unassignedEvents)}
+              </div>
+            )}
+          </Card>
+        );
+      })()}
 
       {/* Money flow — where the gross salary goes, with the marginal-rate readout. */}
       <Card padding="none" className="p-5 md:p-7">
         <div className="flex items-start justify-between gap-3 pb-4 mb-2 border-b border-[var(--border)]">
           <div>
-            <SectionLabel>{t.charts.moneyFlowTitle}</SectionLabel>
+            <SectionLabel as="h2">{t.charts.moneyFlowTitle}</SectionLabel>
             <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.moneyFlowSub}</p>
           </div>
           {marginalRate != null && (
             <div className="text-right shrink-0" title={t.salaryPage.marginalTitle}>
               <div className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>{t.salaryPage.marginalRate}</div>
-              <div className="text-[18px] font-mono font-semibold leading-tight" style={{ color: 'var(--warning)' }}>{marginalRate.toFixed(0)}%</div>
+              <div className="text-[18px] font-mono font-semibold leading-tight" style={{ color: 'var(--warning)' }}>{fmtPct(marginalRate, 0)}</div>
               <div className="text-[9px]" style={{ color: 'var(--text-3)' }}>{t.salaryPage.marginalHint}</div>
             </div>
           )}
         </div>
         <div className="h-[280px] w-full">
-          <Suspense fallback={<ChartSkeleton />}><MoneyFlowSankey /></Suspense>
+          <Suspense fallback={<ChartSkeleton />}><MoneyFlowSankey wealthTaxAnnual={wealthTaxAnnual} /></Suspense>
         </div>
+        {wealthTaxAnnual > 0 && (
+          <p className="mt-2 text-[11px]" style={{ color: 'var(--text-3)' }}>
+            {t.charts.wealthTaxNote}
+          </p>
+        )}
+        <SpouseAssumedNote className="mt-2 text-[11px]" />
+        {priorInterestMissing && (
+          <p className="mt-2 text-[11px]" style={{ color: 'var(--text-3)' }}>
+            {t.loanPage.priorInterestNetPay}{' '}
+            <Link to="/bolig#tax-relief" className="underline" style={{ color: 'var(--accent)' }}>{t.loanPage.priorInterestNetPayCta}</Link>
+          </p>
+        )}
       </Card>
 
       {/* The live region stays mounted so screen readers announce the text when it appears. */}
@@ -848,12 +1199,12 @@ const SalaryPage: React.FC = () => {
       {/* Restskatt early warning — withheld-to-date vs expected annual tax. */}
       {restskatt && (
         <Card padding="none" className="p-5 md:p-7 space-y-4">
-          <div className="flex items-start justify-between gap-3 pb-4 border-b border-[var(--border)]">
-            <div>
-              <SectionLabel>{t.salaryPage.restskattTitle}</SectionLabel>
+          <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--border)]">
+            <div className="flex-1 min-w-[200px]">
+              <SectionLabel as="h2">{t.salaryPage.restskattTitle}</SectionLabel>
               <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.salaryPage.restskattDesc}</p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
                 {t.salaryPage.restskattMonths.replace('{n}', String(restskatt.monthsRecorded))}
               </span>
@@ -943,7 +1294,7 @@ const SalaryPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
           <div className="flex items-center gap-2">
             <Briefcase size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-            <SectionLabel>{timelineView === 'real' ? t.salary.realHourlyRate : t.salary.salaryTimeline}</SectionLabel>
+            <SectionLabel as="h2">{timelineView === 'real' ? t.salary.realHourlyRate : t.salary.salaryTimeline}</SectionLabel>
           </div>
           {!isGeneric && (
             <div className="inline-flex rounded-[6px] border border-[var(--border)] p-0.5">
@@ -964,7 +1315,7 @@ const SalaryPage: React.FC = () => {
         {timelineView === 'real' ? (
           <>
             <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.salary.realHourlyRateDesc}</p>
-            <RealHourlyChart series={series} formatCurrency={formatCurrency} t={t} />
+            <RealHourlyChart series={series} formatCurrency={formatExact} t={t} />
             <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{t.salary.inflationSource}</p>
           </>
         ) : (
@@ -986,7 +1337,7 @@ const SalaryPage: React.FC = () => {
                 <ReferenceLine
                   key={jc.month}
                   x={jc.month}
-                  stroke="var(--violet)"
+                  stroke="var(--teal)"
                   strokeDasharray="3 3"
                   label={{
                     value: jc.employer,
@@ -1063,31 +1414,32 @@ const SalaryPage: React.FC = () => {
       <Card padding="none" className="p-5 md:p-7 space-y-4">
         <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
           <TrendingUp size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{t.salary.yoyChart}</SectionLabel>
+          <SectionLabel as="h2">{t.salary.yoyChart}</SectionLabel>
         </div>
         <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.salary.yoyChartDesc}</p>
-        <div className="h-[300px] w-full">
+        {/* No labels on the phone: they collide, and the table below has the same figures. */}
+        <div className="h-[300px] w-full max-md:[&_.recharts-label-list]:hidden">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={yoyByYear} margin={{ top: 28, right: 12, left: 0, bottom: 0 }} barGap={4} barCategoryGap="22%">
               <CartesianGrid {...GRID_PROPS} />
               <XAxis dataKey="year" tick={{ fontSize: 12, fill: 'var(--text-2)', fontWeight: 600 }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={(v) => `${v}%`} {...AXIS_PROPS_Y} width={44} />
+              <YAxis tickFormatter={(v: number) => fmtPct(v)} {...AXIS_PROPS_Y} width={44} />
               <Tooltip
-                content={<ChartTooltip valueFormatter={(v) => `${v.toFixed(1)}%`} />}
+                content={<ChartTooltip valueFormatter={(v) => fmtPct(v, 1)} />}
                 cursor={{ fill: CHART.surface2 }}
               />
               <ReferenceLine y={0} stroke="var(--text-3)" strokeWidth={1} />
               <Bar isAnimationActive={!reduced} dataKey="salaryPct" name={t.salaryPage.salaryIncrease} fill="var(--accent)" radius={[4, 4, 0, 0]}>
-                <LabelList dataKey="salaryPct" position="top" formatter={(v) => `${Number(v ?? 0).toFixed(1)}%`} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--accent)' }} />
+                <LabelList dataKey="salaryPct" position="top" formatter={(v) => fmtPct(Number(v ?? 0), 1)} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--accent)' }} />
               </Bar>
-              <Bar isAnimationActive={!reduced} dataKey="cpiPct" name={t.salaryPage.cpi} fill="var(--violet)" radius={[4, 4, 0, 0]}>
-                <LabelList dataKey="cpiPct" position="top" formatter={(v) => `${Number(v ?? 0).toFixed(1)}%`} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--violet)' }} />
+              <Bar isAnimationActive={!reduced} dataKey="cpiPct" name={t.salaryPage.cpi} fill="var(--teal)" radius={[4, 4, 0, 0]}>
+                <LabelList dataKey="cpiPct" position="top" formatter={(v) => fmtPct(Number(v ?? 0), 1)} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--violet)' }} />
               </Bar>
               <Bar isAnimationActive={!reduced} dataKey="gap" name={t.salaryPage.gap} radius={[4, 4, 0, 0]}>
                 {yoyByYear.map((row) => (
-                  <Cell key={row.year} fill={row.gap >= 0 ? 'var(--positive)' : 'var(--negative)'} />
+                  <Cell key={row.year} fill={row.gap >= 0 ? 'var(--positive)' : 'var(--rust)'} />
                 ))}
-                <LabelList dataKey="gap" position="top" formatter={(v) => formatSignedPct(Number(v ?? 0), 1, 'pp')} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-1)' }} />
+                <LabelList dataKey="gap" position="top" formatter={(v) => fmtSignedPct(Number(v ?? 0), 1, 'pp')} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-1)' }} />
               </Bar>
             </BarChart>
           </ResponsiveContainer>
@@ -1095,9 +1447,9 @@ const SalaryPage: React.FC = () => {
         {/* Inline series legend */}
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]" style={{ color: 'var(--text-2)' }}>
           <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--accent)' }} />{t.salaryPage.salaryIncrease}</div>
-          <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--violet)' }} />{t.salaryPage.cpi}</div>
+          <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--teal)' }} />{t.salaryPage.cpi}</div>
           <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--positive)' }} />{t.salaryPage.beatsCpiLegend}</div>
-          <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--negative)' }} />{t.salaryPage.belowCpi}</div>
+          <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--rust)' }} />{t.salaryPage.belowCpi}</div>
         </div>
 
         {/* Numeric summary row */}
@@ -1117,16 +1469,16 @@ const SalaryPage: React.FC = () => {
                   <tr key={row.year} className="border-t border-[var(--border)]">
                     <td className="py-2 pr-3 font-mono font-semibold text-[var(--text-1)]">{row.year}</td>
                     <td className="py-2 px-2 font-mono text-right" style={{ color: 'var(--accent)' }}>
-                      {formatSignedPct(row.salaryPct)}
+                      {fmtSignedPct(row.salaryPct)}
                     </td>
                     <td className="py-2 px-2 font-mono text-right" style={{ color: 'var(--violet)' }}>
-                      {formatSignedPct(row.cpiPct)}
+                      {fmtSignedPct(row.cpiPct)}
                     </td>
                     <td
                       className="py-2 pl-2 font-mono font-semibold text-right"
                       style={{ color: row.gap >= 0 ? 'var(--positive)' : 'var(--negative)' }}
                     >
-                      {formatSignedPct(row.gap, 1, 'pp')}
+                      {fmtSignedPct(row.gap, 1, 'pp')}
                     </td>
                   </tr>
                 ))}
@@ -1139,14 +1491,24 @@ const SalaryPage: React.FC = () => {
 
       {/* Total comp by year */}
       <Card padding="none" className="p-5 md:p-7 space-y-4">
-        <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
+        <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-[var(--border)]">
           <Gift size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{t.salary.totalCompChart}</SectionLabel>
+          <SectionLabel as="h2">{t.salary.totalCompChart}</SectionLabel>
+          {compPerJob && (
+            <SegmentedControl
+              className="sm:ml-auto"
+              ariaLabel={t.salary.compViewLabel}
+              value={compView}
+              onChange={setCompView}
+              items={[{ value: 'type', label: t.salary.compViewType }, { value: 'job', label: t.salary.compViewJob }]}
+            />
+          )}
         </div>
-        <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.salary.totalCompChartDesc}</p>
+        <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{showJobs ? t.salary.totalCompChartDescJobs
+          : compByYear.some(r => r.commission > 0) ? t.salary.totalCompChartDescCommission : t.salary.totalCompChartDesc}</p>
         <div className="h-[300px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={compByYear} margin={{ top: 28, right: 8, left: 0, bottom: 0 }} barCategoryGap="28%">
+            <BarChart data={showJobs ? compJobData : compByYear} margin={{ top: 28, right: 8, left: 0, bottom: 0 }} barCategoryGap="28%">
               <defs>
                 <linearGradient id="compBaseGradient" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={CHART.forest} stopOpacity={1} />
@@ -1169,15 +1531,19 @@ const SalaryPage: React.FC = () => {
               <XAxis dataKey="year" tick={{ fontSize: 12, fill: 'var(--text-2)', fontWeight: 600 }} axisLine={false} tickLine={false} />
               <YAxis tickFormatter={formatAxisInt} {...AXIS_PROPS_Y} width={52} />
               <Tooltip
-                content={<ChartTooltip />}
+                // Per job: only the jobs paid that year.
+                content={showJobs ? ({ active, label, payload }) => (
+                  <ChartTooltip active={active} label={label} payload={payload?.filter(p => Number(p.value) > 0).map(p => ({ color: p.color, name: String(p.name ?? ''), value: Number(p.value) }))} />
+                ) : <ChartTooltip />}
                 cursor={{ fill: CHART.surface2 }}
               />
-              {activeCompSeries.map((s, i) => {
-                const isLast = i === activeCompSeries.length - 1;
+              {compBars.map((s, i) => {
+                const isLast = i === compBars.length - 1;
                 return (
-                  <Bar isAnimationActive={!reduced} key={s.key} dataKey={s.key} stackId="a" name={s.name} fill={s.fill} radius={isLast ? [6, 6, 0, 0] : undefined}>
-                    {isLast && (
-                      <LabelList dataKey="total" position="top" formatter={(v) => formatAxisInt(Number(v ?? 0))} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-1)' }} />
+                  <Bar isAnimationActive={!reduced} key={s.key} dataKey={s.key} stackId="a" name={s.name} fill={s.fill} radius={isLast ? [6, 6, 0, 0] : undefined}
+                    {...(showJobs ? { stroke: CHART.bgCard, strokeWidth: 1 } : {})}>
+                    {(isLast || showJobs) && (
+                      <LabelList dataKey={showJobs ? `${s.key}Total` : 'total'} position="top" formatter={(v) => (v == null ? '' : formatAxisInt(Number(v)))} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-1)' }} />
                     )}
                   </Bar>
                 );
@@ -1187,18 +1553,20 @@ const SalaryPage: React.FC = () => {
         </div>
         {/* Inline legend */}
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]" style={{ color: 'var(--text-2)' }}>
-          {activeCompSeries.map(s => (
+          {compBars.map(s => (
             <div key={s.key} className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: s.legend }} />{s.name}</div>
           ))}
         </div>
       </Card>
+
+      <BillingCard />
 
       {/* Hours vs effective hourly — only meaningful when weekly hours vary. */}
       {hoursVary && (
       <Card padding="none" className="p-5 md:p-7 space-y-4">
         <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
           <Clock size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{t.salary.hoursVsComp}</SectionLabel>
+          <SectionLabel as="h2">{t.salary.hoursVsComp}</SectionLabel>
         </div>
         <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.salary.hoursVsCompDesc}</p>
         <div className="h-[300px] w-full">
@@ -1215,7 +1583,7 @@ const SalaryPage: React.FC = () => {
               <YAxis yAxisId="right" orientation="right" tickFormatter={formatAxisInt} {...AXIS_PROPS_Y} width={56} />
               <Tooltip
                 cursor={{ fill: CHART.surface2 }}
-                content={<ChartTooltip valueFormatter={(v, e) => e?.dataKey === 'hoursPerWeek' ? `${v.toFixed(1)} ${t.common.hoursPerWeekUnit}` : formatCurrency(v)} />}
+                content={<ChartTooltip valueFormatter={(v, e) => e?.dataKey === 'hoursPerWeek' ? `${v.toFixed(1)} ${t.common.hoursPerWeekUnit}` : formatExact(v)} />}
               />
               <Bar isAnimationActive={!reduced} yAxisId="left" dataKey="hoursPerWeek" name={t.salaryPage.hoursPerWk} fill="url(#hoursGradient)" radius={[6, 6, 0, 0]}>
                 <LabelList dataKey="hoursPerWeek" position="top" formatter={(v) => `${Number(v ?? 0).toFixed(0)}t`} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--warning)' }} />
@@ -1243,255 +1611,8 @@ const SalaryPage: React.FC = () => {
       </Card>
       )}
 
-      {/* One box: each job is a lane with its events on a timeline spine */}
-      {(() => {
-        // Salary/hours are YYYY-MM, bonus/overtime YYYY-MM-DD — pad for a shared sort key.
-        const norm = (d: string) => (d.length === 7 ? `${d}-01` : d);
-        const salaryTypeLabel = (ct: SalaryChangeType) => ({
-          initial: t.salary.changeTypeInitial,
-          raise: t.salary.changeTypeRaise,
-          promotion: t.salary.changeTypePromotion,
-          job_change: t.salary.changeTypeJobChange,
-          adjustment: t.salary.changeTypeAdjustment,
-        } as Record<SalaryChangeType, string>)[ct];
-        const bonusTypeLabel = (bt: BonusType) => bonusTypeLabels(t.salary)[bt];
-        const salaryChip = (id: string): React.ReactNode => {
-          const chipData = salaryChipsById.get(id);
-          if (!chipData) return undefined;
-          const { pct, gap } = chipData;
-          const pctColor = pct >= 0 ? 'var(--positive)' : 'var(--negative)';
-          const pctBg = pct >= 0 ? 'var(--positive-bg)' : 'var(--negative-bg)';
-          return (
-            <span
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap"
-              style={{ color: pctColor, background: pctBg }}
-              title={gap != null ? `${formatSignedPct(gap, 1, 'pp')} ${t.salary.vsCpi}` : undefined}
-            >
-              {formatSignedPct(pct)}
-              {gap != null && (
-                <span style={{ color: gap >= 0 ? 'var(--positive)' : 'var(--warning)', opacity: 0.85 }}>
-                  ({formatSignedPct(gap, 1, '')} {t.salary.vsCpi})
-                </span>
-              )}
-            </span>
-          );
-        };
-
-        const salaryEv = (s: SalaryEntry): TimelineEvent => ({
-          id: s.id, sortKey: norm(s.effectiveDate), year: s.effectiveDate.slice(0, 4),
-          accent: CHANGE_TYPE_COLOR[s.changeType], title: salaryTypeLabel(s.changeType),
-          chip: salaryChip(s.id), date: s.effectiveDate, notes: s.notes,
-          amount: formatCurrency(s.grossAnnual),
-          onEdit: () => openRecordEvent({ kind: 'salary', entry: s }),
-          onDelete: () => confirmDelete(s.effectiveDate, () => removeSalary(s.id)),
-        });
-        const bonusEv = (b: BonusEntry): TimelineEvent => ({
-          id: b.id, sortKey: norm(b.date), year: b.date.slice(0, 4), accent: 'var(--teal)',
-          title: bonusTypeLabel(b.type), date: b.date, notes: b.notes,
-          amount: formatCurrency(b.amount),
-          onEdit: () => openRecordEvent({ kind: 'bonus', entry: b }),
-          onDelete: () => confirmDelete(b.date, () => removeBonus(b.id)),
-        });
-        const overtimeEv = (o: OvertimeEntry): TimelineEvent => ({
-          id: o.id, sortKey: norm(o.date), year: o.date.slice(0, 4), accent: 'var(--slate)',
-          title: `${t.salary.overtime} · ${o.hours} t`, date: o.date, notes: o.notes,
-          amount: formatCurrency(o.amount),
-          onEdit: () => openRecordEvent({ kind: 'overtime', entry: o }),
-          onDelete: () => confirmDelete(o.date, () => removeOvertime(o.id)),
-        });
-        const hoursEv = (h: HoursSnapshot): TimelineEvent => ({
-          id: h.id, sortKey: norm(h.periodMonth), year: h.periodMonth.slice(0, 4), accent: 'var(--text-dim)',
-          title: t.salary.hoursChange, date: h.periodMonth, notes: h.notes,
-          amount: `${h.actualHoursPerWeek}${t.common.hoursPerWeekUnit}`,
-          onEdit: () => openRecordEvent({ kind: 'hours', entry: h }),
-          onDelete: () => confirmDelete(h.periodMonth, () => removeHoursSnapshot(h.id)),
-        });
-
-        const byDateDesc = (a: TimelineEvent, b: TimelineEvent) => b.sortKey.localeCompare(a.sortKey);
-        const jobEvents = (jobId: string): TimelineEvent[] => [
-          ...sortedSalaries.filter(s => s.jobId === jobId).map(salaryEv),
-          ...bonuses.filter(b => b.jobId === jobId).map(bonusEv),
-          ...overtime.filter(o => o.jobId === jobId).map(overtimeEv),
-          ...hoursSnapshots.filter(h => h.jobId === jobId).map(hoursEv),
-        ].sort(byDateDesc);
-        const unassignedEvents = [
-          ...bonuses.filter(b => !b.jobId).map(bonusEv),
-          ...overtime.filter(o => !o.jobId).map(overtimeEv),
-          ...hoursSnapshots.filter(h => !h.jobId).map(hoursEv),
-        ].sort(byDateDesc);
-        // Attribute every pre-jobId bonus/overtime row to the chosen job. Hours
-        // snapshots feed hoursAt, so each goes to the job active at its month
-        // instead (left unassigned if none was) and hourly figures don't move.
-        // Undo clears jobId on exactly the rows that were moved.
-        const bonusIds = bonuses.filter(b => !b.jobId).map(b => b.id);
-        const overtimeIds = overtime.filter(o => !o.jobId).map(o => o.id);
-        const hoursMoves = hoursSnapshots
-          .filter(h => !h.jobId)
-          .map(h => ({ id: h.id, jobId: jobIdForHoursSnapshot(h, sortedSalaries) }))
-          .filter((m): m is { id: string; jobId: string } => m.jobId != null);
-        const count = bonusIds.length + overtimeIds.length + hoursMoves.length;
-        const assignUnassigned = (job: JobEntry) => {
-          bonusIds.forEach(id => updateBonus(id, { jobId: job.id }));
-          overtimeIds.forEach(id => updateOvertime(id, { jobId: job.id }));
-          hoursMoves.forEach(m => updateHoursSnapshot(m.id, { jobId: m.jobId }));
-          setUndo({
-            message: t.salary.assignedAll.replace('{count}', String(count)),
-            onUndo: () => {
-              bonusIds.forEach(id => updateBonus(id, { jobId: undefined }));
-              overtimeIds.forEach(id => updateOvertime(id, { jobId: undefined }));
-              hoursMoves.forEach(m => updateHoursSnapshot(m.id, { jobId: undefined }));
-              setUndo(null);
-            },
-          });
-        };
-        const latestSalaryFor = (jobId: string): SalaryEntry | null => {
-          const list = sortedSalaries.filter(s => s.jobId === jobId);
-          return list.length ? list[list.length - 1] : null;
-        };
-        // Current jobs (no end date) first, then past jobs newest-started first.
-        const laneJobs = [...jobs].sort((a, b) => {
-          const ac = a.endDate ? 1 : 0, bc = b.endDate ? 1 : 0;
-          return ac !== bc ? ac - bc : b.startDate.localeCompare(a.startDate);
-        });
-
-        const renderTimeline = (events: TimelineEvent[]) => {
-          if (events.length === 0) {
-            return <p className="text-[12px] pl-6 pt-2" style={{ color: 'var(--text-3)' }}>{t.salary.noEntries}</p>;
-          }
-          let lastYear = '';
-          return (
-            <div className="relative mt-3 pl-6">
-              <div className="absolute left-[7px] top-2 bottom-2 w-px" style={{ background: 'var(--border)' }} />
-              {events.map(ev => {
-                const showYear = ev.year !== lastYear;
-                lastYear = ev.year;
-                return (
-                  <div key={ev.id}>
-                    {showYear && (
-                      <div className="text-[10px] font-mono font-semibold pt-2 pb-0.5" style={{ color: 'var(--text-3)' }}>{ev.year}</div>
-                    )}
-                    <div className="relative flex items-start justify-between gap-3 py-2 group">
-                      <span className="absolute left-[-21px] top-[13px] w-2 h-2 rounded-full" style={{ background: ev.accent, boxShadow: '0 0 0 2px var(--bg-card)' }} />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap text-[13px] text-[var(--text-1)]">
-                          <span className="font-medium">{ev.title}</span>
-                          {ev.chip}
-                        </div>
-                        <div className="text-[11px] truncate" style={{ color: 'var(--text-2)' }}>{ev.date}{ev.notes ? ` · ${ev.notes}` : ''}</div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="text-[13px] font-mono font-semibold tabular-nums text-[var(--text-1)]">{ev.amount}</span>
-                        <button aria-label={`${t.edit} — ${ev.title}`} onClick={ev.onEdit} className="p-1.5 rounded-md text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--bg-elev)] transition-colors"><Edit2 size={13} /></button>
-                        <button aria-label={`${t.delete} — ${ev.title}`} onClick={ev.onDelete} className="p-1.5 rounded-md text-[var(--text-2)] hover:text-[var(--negative)] hover:bg-[var(--bg-elev)] transition-colors"><Trash2 size={13} /></button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          );
-        };
-
-        const renderLane = (job: JobEntry) => {
-          const isCurrent = !job.endDate;
-          const latest = latestSalaryFor(job.id);
-          const spark = sortedSalaries.filter(s => s.jobId === job.id).map(s => s.grossAnnual);
-          return (
-            <div key={job.id} className="rounded-[8px] border p-4" style={{ borderColor: isCurrent ? 'color-mix(in srgb, var(--accent) 35%, transparent)' : 'var(--border)' }}>
-              <div className="flex items-start justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--border)' }}>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Briefcase size={14} className="text-[var(--text-3)] shrink-0" />
-                    <span className="text-[14px] font-semibold text-[var(--text-1)]">{job.employer} — {job.role}</span>
-                    {isCurrent && (
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.08em] px-1.5 py-0.5 rounded-[4px]" style={{ color: 'var(--accent)', border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)' }}>{t.salary.currentJob}</span>
-                    )}
-                  </div>
-                  <div className="text-[11px] mt-1 flex items-center gap-2 flex-wrap" style={{ color: 'var(--text-2)' }}>
-                    <span>{job.startDate} → {job.endDate ?? t.salaryPage.now} · {job.contractedHoursPerWeek}{t.common.hoursPerWeekUnit}</span>
-                    {job.onCallAnnual != null && job.onCallAnnual > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold font-mono tabular-nums" style={{ color: 'var(--positive)', background: 'var(--positive-bg)' }} title={t.salary.onCallAnnual}>
-                        {t.salary.onCallLabel} {formatCurrency(job.onCallAnnual)}/{t.salaryPage.yearAbbr}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 shrink-0">
-                  <Sparkline values={spark} />
-                  {latest && (
-                    <div className="text-right">
-                      <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-3)' }}>{isCurrent ? t.salary.nowLabel : t.salary.endLabel}</div>
-                      <div className="text-[17px] font-mono font-semibold text-[var(--text-1)]">{formatCurrency(latest.grossAnnual)}</div>
-                    </div>
-                  )}
-                  <div className="flex flex-col gap-1">
-                    <button aria-label={`${t.edit} — ${job.employer}`} onClick={() => openJobModal(job)} className="p-1.5 rounded-md text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--bg-elev)] transition-colors"><Edit2 size={13} /></button>
-                    <button aria-label={`${t.delete} — ${job.employer}`} onClick={() => confirmDelete(job.employer, () => removeJob(job.id))} className="p-1.5 rounded-md text-[var(--text-2)] hover:text-[var(--negative)] hover:bg-[var(--bg-elev)] transition-colors"><Trash2 size={13} /></button>
-                  </div>
-                </div>
-              </div>
-              {renderTimeline(jobEvents(job.id))}
-            </div>
-          );
-        };
-
-        return (
-          <Card padding="none" className="p-5 md:p-7 space-y-4">
-            <div className="flex items-center justify-between gap-3 pb-4 border-b border-[var(--border)] flex-wrap">
-              <div className="flex items-center gap-2 min-w-0">
-                <TrendingUp size={14} className="text-[var(--text-2)]" />
-                <SectionLabel>{t.salary.salaryAndJobs}</SectionLabel>
-              </div>
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                <PaydayField />
-                <button
-                  onClick={() => openJobModal()}
-                  className="inline-flex items-center gap-1.5 px-3 h-8 rounded-[6px] text-[12px] font-semibold border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-3)] transition-colors"
-                >
-                  <Briefcase size={13} /> {t.salary.addJob}
-                </button>
-                {jobs.length > 0 && (
-                  <RecordEventButton label={t.salary.recordEvent} onClick={() => openRecordEvent()} />
-                )}
-              </div>
-            </div>
-
-            {jobs.length === 0 && (
-              <p className="text-[12px]" style={{ color: 'var(--text-3)' }}>{t.salary.noEntries}</p>
-            )}
-            {laneJobs.map(renderLane)}
-            {unassignedEvents.length > 0 && (
-              <div className="rounded-[8px] border p-4" style={{ borderColor: 'var(--border)' }}>
-                <div className="flex items-center justify-between gap-2 pb-3 border-b flex-wrap" style={{ borderColor: 'var(--border)' }}>
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{t.salary.unassigned}</span>
-                  {count > 0 && laneJobs.length === 1 && (
-                    <button onClick={() => assignUnassigned(laneJobs[0])} className={assignBtn}>
-                      {t.salary.assignAllTo.replace('{job}', laneJobs[0].employer)}
-                    </button>
-                  )}
-                  {count > 0 && laneJobs.length > 1 && (() => {
-                    const target = laneJobs.find(j => j.id === assignJobId) ?? laneJobs[0];
-                    return (
-                      <div className="flex items-center gap-2">
-                        <select
-                          aria-label={t.salary.assignAllLabel}
-                          value={target.id}
-                          onChange={(e) => setAssignJobId(e.target.value)}
-                          className="h-8 max-w-[14rem] bg-[var(--bg-raised)] border border-[var(--border)] rounded-[6px] px-2 text-[12px] text-[var(--text-1)] focus:outline-none focus:ring-2 focus:ring-[var(--positive)]"
-                        >
-                          {laneJobs.map(j => <option key={j.id} value={j.id}>{j.employer} — {j.role}</option>)}
-                        </select>
-                        <button onClick={() => assignUnassigned(target)} className={assignBtn}>{t.salary.assignAll}</button>
-                      </div>
-                    );
-                  })()}
-                </div>
-                {renderTimeline(unassignedEvents)}
-              </div>
-            )}
-          </Card>
-        );
-      })()}
+      {/* Wage-unit calculator — annual ↔ month/week/day/hour/minute/second. */}
+      <WageCalculator currentAnnual={current?.grossAnnual ?? grossAnnualIncome} />
 
       {modal && <EditModal {...modal} onCancel={closeModal} />}
       {skImport && (
@@ -1541,7 +1662,7 @@ interface SummaryTileProps {
 const SummaryTile: React.FC<SummaryTileProps> = ({ label, value, sub, chip, color }) => (
   <Card padding="none" className="p-4 md:p-5 space-y-1.5">
     <SectionLabel>{label}</SectionLabel>
-    <FitText className="text-[14px] md:text-[24px] leading-tight font-semibold font-mono tabular-nums" style={{ color: color ?? 'var(--text-1)' }}>
+    <FitText min={0.55} className="text-[18px] md:text-[24px] leading-tight font-semibold font-mono tabular-nums" style={{ color: color ?? 'var(--text-1)' }}>
       {value}
     </FitText>
     {chip && <div>{chip}</div>}
@@ -1549,7 +1670,7 @@ const SummaryTile: React.FC<SummaryTileProps> = ({ label, value, sub, chip, colo
   </Card>
 );
 
-// One event on a job's timeline spine (salary change, bonus, overtime, hours).
+// One event on a job's timeline spine (salary change, bonus, overtime, hours, billed hours).
 interface TimelineEvent {
   id: string;
   sortKey: string;
@@ -1614,6 +1735,7 @@ interface RealHourlyChartProps {
 
 const RealHourlyChart: React.FC<RealHourlyChartProps> = ({ series, formatCurrency, t }) => {
   const reduced = useReducedMotion();
+  const { fmtPct } = usePct();
   // Two views: raw points (for chart) and CPI-anchored points (for chip stats)
   const rawData = series.filter(p => p.nominalHourly > 0);
   const data = rawData.map(p => ({
@@ -1648,12 +1770,12 @@ const RealHourlyChart: React.FC<RealHourlyChartProps> = ({ series, formatCurrenc
           <span className="w-2 h-2 rounded-full" style={{ background: 'var(--accent)' }} />
           {t.salary.nominal} {formatCurrency(last.nominal)}
         </span>
-        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md font-mono" style={{ background: 'color-mix(in srgb, var(--violet) 14%, transparent)', color: 'var(--violet)' }}>
-          <span className="w-2 h-2 rounded-full" style={{ background: 'var(--violet)' }} />
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md font-mono" style={{ background: 'var(--violet-bg)', color: 'var(--violet)' }}>
+          <span className="w-2 h-2 rounded-full" style={{ background: 'var(--teal)' }} />
           {t.salary.real} {formatCurrency(last.real)}
         </span>
         <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md font-mono" style={{ background: 'color-mix(in srgb, var(--warning) 14%, transparent)', color: 'var(--warning)' }}>
-          {t.salaryPage.inflationGap} {eatenPct.toFixed(1)}%
+          {t.salaryPage.inflationGap} {fmtPct(eatenPct, 1)}
         </span>
       </div>
       <div className="h-[300px] w-full">
@@ -1665,8 +1787,8 @@ const RealHourlyChart: React.FC<RealHourlyChartProps> = ({ series, formatCurrenc
                 <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.12} />
               </linearGradient>
               <linearGradient id="realGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--violet)" stopOpacity={0.1} />
-                <stop offset="100%" stopColor="var(--violet)" stopOpacity={0.1} />
+                <stop offset="0%" stopColor="var(--teal)" stopOpacity={0.1} />
+                <stop offset="100%" stopColor="var(--teal)" stopOpacity={0.1} />
               </linearGradient>
             </defs>
             <CartesianGrid {...GRID_PROPS} />
@@ -1677,12 +1799,12 @@ const RealHourlyChart: React.FC<RealHourlyChartProps> = ({ series, formatCurrenc
               width={44}
             />
             <Tooltip
-              content={<ChartTooltip />}
+              content={<ChartTooltip valueFormatter={(v) => formatCurrency(v)} />}
               cursor={{ stroke: 'var(--text-3)', strokeWidth: 1, strokeDasharray: '3 3' }}
             />
             <ReferenceLine y={first.real} stroke="var(--text-3)" strokeDasharray="2 4" label={{ value: 'baseline', position: 'insideTopLeft', fill: 'var(--text-3)', fontSize: 10 }} />
             <Area isAnimationActive={!reduced} type="monotone" dataKey="nominal" name={t.salary.nominal} stroke="var(--accent)" strokeWidth={2.5} fill="url(#nominalGradient)" activeDot={{ r: 5, strokeWidth: 2, stroke: 'var(--bg-card)' }} />
-            <Area isAnimationActive={!reduced} type="monotone" dataKey="real" name={t.salary.real} stroke="var(--violet)" strokeWidth={2.5} strokeDasharray="5 3" fill="url(#realGradient)" activeDot={{ r: 5, strokeWidth: 2, stroke: 'var(--bg-card)' }} />
+            <Area isAnimationActive={!reduced} type="monotone" dataKey="real" name={t.salary.real} stroke="var(--teal)" strokeWidth={2.5} strokeDasharray="5 3" fill="url(#realGradient)" activeDot={{ r: 5, strokeWidth: 2, stroke: 'var(--bg-card)' }} />
           </AreaChart>
         </ResponsiveContainer>
       </div>
@@ -1709,6 +1831,7 @@ interface NextReviewCardProps {
 }
 
 const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCurrency }) => {
+  const { fmtSignedPct } = usePct();
   const [mode, setMode] = useState<'kr' | 'pct'>('kr');
   const [draft, setDraft] = useState<string>('');
 
@@ -1728,7 +1851,6 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
   }
   const real = pct != null && refCpi != null ? pct - refCpi : null;
   const overFloor = newSalary != null && floor != null ? Math.round(newSalary - floor) : null;
-  const fmtPct = formatSignedPct;
 
   // Gauge maps real-raise percentage points onto a fixed [-4, +6] pp track.
   const DMIN = -4, DMAX = 6;
@@ -1741,7 +1863,7 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
     <Card padding="none" className="p-5 md:p-7 space-y-5">
       <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
         <TrendingUp size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-        <SectionLabel>{t.salary.nextReviewTitle}</SectionLabel>
+        <SectionLabel as="h2">{t.salary.nextReviewTitle}</SectionLabel>
       </div>
       <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.salary.nextReviewDesc}</p>
 
@@ -1777,7 +1899,7 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
           <p className="text-[12px] font-mono" style={{ color: 'var(--text-3)' }}>
             {mode === 'pct'
               ? `= ${formatCurrency(newSalary)}`
-              : `= ${fmtPct(pct)}`}
+              : `= ${fmtSignedPct(pct)}`}
           </p>
         )}
       </div>
@@ -1787,12 +1909,12 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
         style={{ borderColor: real != null ? 'var(--accent-line)' : 'var(--border)', background: real != null ? 'var(--accent-bg)' : 'transparent' }}>
         {real != null ? (<>
           <div className="text-[28px] md:text-[30px] font-semibold font-mono tabular-nums shrink-0" style={{ color: verdictColor }}>
-            {fmtPct(real, 1, 'pp')}
+            {fmtSignedPct(real, 1, 'pp')}
           </div>
           <div className="text-[13px] min-w-0" style={{ color: 'var(--text-1)' }}>
             <span className="font-mono font-semibold">{t.salary.realRaiseAfterInflation}</span>
             <div className="text-[12px] mt-0.5" style={{ color: 'var(--text-2)' }}>
-              {`${fmtPct(pct)} − ${fmtPct(refCpi)} ${t.salaryPage.cpi}`}
+              {`${fmtSignedPct(pct)} − ${fmtSignedPct(refCpi)} ${t.salaryPage.cpi}`}
               {overFloor != null && `. ${formatCurrency(Math.abs(overFloor))} ${overFloor >= 0 ? t.salary.overFloor : t.salary.underFloor}`}
             </div>
           </div>
@@ -1807,7 +1929,7 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
       {refCpi != null && (
         <div className="space-y-1.5">
           <div className="relative h-3.5 rounded-full overflow-hidden border border-[var(--border)]" style={{ background: 'var(--bg-raised)' }}>
-            <div className="absolute inset-y-0 left-0" style={{ width: `${loseW}%`, background: 'color-mix(in srgb, var(--negative) 30%, transparent)' }} />
+            <div className="absolute inset-y-0 left-0" style={{ width: `${loseW}%`, background: 'color-mix(in srgb, var(--rust) 30%, transparent)' }} />
             <div className="absolute inset-y-0" style={{ left: `${loseW}%`, width: `${keepW}%`, background: 'color-mix(in srgb, var(--warning) 28%, transparent)' }} />
             <div className="absolute inset-y-0 right-0" style={{ left: `${loseW + keepW}%`, background: 'color-mix(in srgb, var(--positive) 30%, transparent)' }} />
             {real != null && (
@@ -1823,7 +1945,7 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
       )}
 
       {/* Reference tiles */}
-      <div className="grid grid-cols-3 gap-3 md:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
         <SummaryTile
           label={t.salary.lastRaiseLabel}
           value={formatCurrency(base)}
@@ -1832,12 +1954,12 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
         <SummaryTile
           label={t.salary.inflationFloor}
           value={floor != null ? formatCurrency(Math.round(floor)) : '—'}
-          sub={refCpi != null ? `${t.salaryPage.cpi} ${fmtPct(refCpi)}` : ''}
+          sub={refCpi != null ? `${t.salaryPage.cpi} ${fmtSignedPct(refCpi)}` : ''}
           color={floor != null ? 'var(--warning)' : undefined}
         />
         <SummaryTile
           label={t.salary.proposedIncreaseLabel}
-          value={fmtPct(pct)}
+          value={fmtSignedPct(pct)}
           sub={newSalary != null ? formatCurrency(Math.round(newSalary - base)) : ''}
           color={pct != null ? (pct >= 0 ? 'var(--positive)' : 'var(--negative)') : undefined}
         />

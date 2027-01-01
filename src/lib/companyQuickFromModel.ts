@@ -7,13 +7,14 @@
  * - FTE: all groups plus parental leave; non-billing = support groups that are
  *   not the bench; bench = bench groups.
  * - Rates, billable share and realization: FTE-weighted over delivery groups.
- * - Salary: low = high = the delivery groups' mean salary. The model holds no
+ * - Salary: low = high = the delivery groups' mean salary, a commission group
+ *   with its worked-out pay. The model holds no
  *   real spread, and a range made up to fit other numbers would look like one.
  * - Office: a per-company office line gives "rent"; trips come back from the
  *   social per-head line. Without them, the industry defaults stay.
  */
 
-import { isBenchGroup, isOfficeLine, type CompanyGroup, type CompanyModel } from './companyCost';
+import { calcCompany, isBenchGroup, isOfficeLine, NEUTRAL_LEVERS, type CompanyContext, type CompanyGroup, type CompanyModel } from './companyCost';
 import { QUICK_DEFAULTS, QUICK_KR_EVENTS, QUICK_KR_PER_TRIP, type QuickAnswers } from './companySetup';
 
 const fin = (v: number) => (Number.isFinite(v) ? v : 0);
@@ -25,7 +26,7 @@ const weighted = (gs: CompanyGroup[], f: (g: CompanyGroup) => number, fallback: 
 };
 const round = (v: number, step = 1) => Math.round(v / step) * step;
 
-export function answersFromModel(model: CompanyModel): QuickAnswers {
+export function answersFromModel(model: CompanyModel, ctx: CompanyContext): QuickAnswers {
   const d = QUICK_DEFAULTS;
   const delivery = model.groups.filter((g) => g.kind === 'delivery');
   const bench = model.groups.filter((g) => g.kind === 'support' && isBenchGroup(g));
@@ -33,7 +34,8 @@ export function answersFromModel(model: CompanyModel): QuickAnswers {
   const self = delivery.find((g) => g.id === model.selfGroupId) ?? delivery[0];
   const leave = Math.max(0, fin(model.leave?.count ?? 0));
 
-  const mean = round(weighted(delivery, (g) => g.avgGross, (d.salaryLow + d.salaryHigh) / 2), 1000);
+  const paid = calcCompany(model, ctx, NEUTRAL_LEVERS).groups.filter((g) => g.kind === 'delivery');
+  const mean = round(weighted(paid, (g) => g.avgGross, (d.salaryLow + d.salaryHigh) / 2), 1000);
 
   const office = model.costs.find((l) => l.per === 'company' && isOfficeLine(l));
   const social = model.costs.find((l) => l.id === 'social' && l.per === 'head');

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Sparkles } from 'lucide-react';
 import { subMonths, format } from 'date-fns';
+import { usePct } from '../hooks/usePct';
 import { useFinance } from '../context/FinanceContext';
 import { topSpendInsight } from '../lib/insights';
 import { comparableThroughDay } from '../lib/categoryStats';
@@ -15,7 +16,8 @@ export default function InsightBanner() {
   // Net out internal transfers so moving money between own accounts doesn't
   // read as spending, and one-offs so a car purchase doesn't make the headline —
   // the same set as the spending analysis.
-  const { nonTransferTransactions, currentMonth, t, formatCurrency } = useFinance();
+  const { nonTransferTransactions, currentMonth, t, formatCurrencyShort: formatCurrency } = useFinance();
+  const { fmtPct } = usePct();
   const dailyTransactions = useMemo(() => withoutOneOffs(nonTransferTransactions), [nonTransferTransactions]);
 
   const insight = useMemo(() => {
@@ -34,9 +36,9 @@ export default function InsightBanner() {
 
   let text: string;
   if (insight.kind === 'category-delta') {
-    text = t.insightCategory.replace('{pct}', String(insight.pct)).replace('{dir}', dir).replace('{cat}', catLabel);
+    text = t.insightCategory.replace('{pct}', fmtPct(insight.pct, 0)).replace('{dir}', dir).replace('{cat}', catLabel).replace('{months}', String(insight.months));
   } else if (insight.kind === 'total-delta') {
-    text = t.insightTotal.replace('{pct}', String(insight.pct)).replace('{dir}', dir);
+    text = t.insightTotal.replace('{pct}', fmtPct(insight.pct, 0)).replace('{dir}', dir).replace('{months}', String(insight.months));
   } else {
     text = t.insightTop.replace('{cat}', catLabel).replace('{amount}', formatCurrency(insight.amount));
   }

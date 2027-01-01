@@ -148,9 +148,11 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
     // move happens next month); keep it when unchanged. Resuming from a pause
     // restamps too, so the paused months are never back-posted — the money
     // genuinely didn't move while it was paused.
-    const sameDest = saving?.destinationKind === dest.destinationKind
-      && saving?.savingsAccountId === dest.savingsAccountId;
-    const resumed = !!saving?.paused && !paused;
+    // The stamp is the live row's: a posting can have moved it while the dialog was open.
+    const live = savings.find(s => s.id === saving?.id) ?? saving;
+    const sameDest = live?.destinationKind === dest.destinationKind
+      && live?.savingsAccountId === dest.savingsAccountId;
+    const resumed = !!live?.paused && !paused;
 
     onSave({
       name: name.trim(),
@@ -159,11 +161,11 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
       percent: mode === 'percent' ? typedPercent : undefined,
       ...dest,
       paused: paused || undefined,
-      lastPostedMonth: sameDest && !resumed ? saving?.lastPostedMonth : currentMonthKey(),
+      lastPostedMonth: sameDest && !resumed ? live?.lastPostedMonth : currentMonthKey(),
       // A restamp moved nothing to the new stamp's month, so there is nothing
       // for a later month adjustment to correct.
-      postedAmount: sameDest && !resumed ? saving?.postedAmount : undefined,
-      bufferTargetAmount: saving?.bufferTargetAmount,
+      postedAmount: sameDest && !resumed ? live?.postedAmount : undefined,
+      bufferTargetAmount: live?.bufferTargetAmount,
       accountNumber: parsedAccount,
     });
   };
@@ -186,6 +188,7 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
       closeLabel={t.cancel}
       preventBackdropClose
       panelClassName="sm:min-w-[420px] sm:max-w-[460px] w-full"
+      error={error}
       footer={
         <div className="flex gap-2.5 pt-4 mt-1">
           <button onClick={onClose} className="flex-1 py-3 rounded-[10px] text-[14px] font-medium text-[var(--text-2)] bg-[var(--bg-elev)] hover:bg-[var(--bg-raised)] transition-colors">{t.cancel}</button>
@@ -197,7 +200,7 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
       <div className="space-y-4 max-h-[64vh] overflow-y-auto -mx-1 px-1 pt-3">
         <div>
           <label htmlFor="saving-name" className={lbl}>{t.savingDialog.nameLabel}</label>
-          <input id="saving-name" className={input} autoFocus value={name} onChange={e => setName(e.target.value)} placeholder={t.savingDialog.namePlaceholder} />
+          <input id="saving-name" className={input} autoFocus={!saving} value={name} onChange={e => setName(e.target.value)} placeholder={t.savingDialog.namePlaceholder} />
         </div>
 
         <div>
@@ -260,7 +263,7 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
           </div>
           <div className="flex gap-2.5 mt-2.5 px-3 py-2.5 rounded-[10px] text-[12px] leading-relaxed"
             style={{ background: 'color-mix(in srgb, var(--forest) 10%, transparent)', border: '1px solid color-mix(in srgb, var(--forest) 22%, transparent)', color: 'color-mix(in srgb, var(--forest) 60%, white)' }}>
-            <Info size={15} className="shrink-0 mt-0.5 text-[var(--forest)]" />
+            <Info size={15} className="shrink-0 mt-0.5 text-[var(--forest-light)]" />
             <span>{t.savingDialog.explain
               .replace('{amount}', formatCurrency(resolvedAmount))
               .replace('{target}', targetName)}</span>
@@ -281,7 +284,7 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
             <button
               type="button"
               onClick={() => setAccountNumber(formatAccountNumber(offer.accountNumber))}
-              className="mt-2 px-3 py-1.5 rounded-[8px] text-[12px] font-medium text-[var(--forest)] bg-[color-mix(in_srgb,var(--forest)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--forest)_18%,transparent)] transition-colors"
+              className="mt-2 px-3 py-1.5 rounded-[8px] text-[12px] font-medium text-[var(--forest-light)] bg-[color-mix(in_srgb,var(--forest)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--forest)_18%,transparent)] transition-colors"
             >
               {t.savingDialog.accountNumberUse
                 .replace('{number}', formatAccountNumber(offer.accountNumber))
@@ -303,8 +306,6 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
             <span className="block text-[11px] text-[var(--text-3)] mt-0.5 leading-snug">{t.savingDialog.pauseHint}</span>
           </span>
         </label>
-
-        {error && <p className="text-[12px] text-[var(--negative)] font-medium">{error}</p>}
       </div>
     </ModalShell>
   );

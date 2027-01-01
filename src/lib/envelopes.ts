@@ -14,7 +14,7 @@ import type { DailyTransaction, FixedExpense } from '../context/FinanceContext';
 import { isSpend } from './spend';
 import { isCategoryKey, type CategoryKey } from './categories';
 import { spendByCategory } from './categoryStats';
-import { buildMatchHaystack, normalizeMatchText } from './text';
+import { buildMatchHaystack, foldNordic, keywordPattern, normalizeMatchText } from './text';
 import { addMonthsKey } from './date';
 
 export type EnvelopeStatus = 'under' | 'near' | 'over';
@@ -305,17 +305,25 @@ export function shareEnvelopeRollover(fixedExpenses: FixedExpense[], id: string)
 // how people *name a fixed-expense line* (e.g. "Mat", "Strøm", "Trening"), which
 // is different from how the transaction categorizer keys off merchant names
 // (rema/kiwi/…). Deliberately conservative — used only to *suggest* a link the
-// user confirms, and only when that category already has real spend.
-const NAME_HINTS: [CategoryKey, string[]][] = [
-  ['groceries', ['mat', 'dagligvare', 'food', 'grocer', 'handel']],
-  ['dining', ['servering', 'restaurant', 'dining', 'lunsj', 'lunch', 'kaffe', 'takeaway']],
-  ['transport', ['transport', 'buss', 'kollektiv', 'drivstoff', 'bensin', 'fuel', 'reise', 'parkering']],
-  ['health', ['trening', 'gym', 'helse', 'health', 'fitness', 'sats']],
-  ['utilities', ['strøm', 'strom', 'electric', 'power', 'mobil', 'telefon', 'phone', 'internett', 'internet', 'bredbånd']],
-  ['insurance', ['forsikring', 'insurance']],
+// user confirms, and only when that category already has real spend. The category
+// is the one the categorizer gives the real payments, or the envelope would never
+// see them. A gym has no hint: it shares its category with the cinema and
+// Vinmonopolet, which its envelope must not take. Keywords as in `keywordPattern`; the first
+// row with a hit wins, so "Reiseforsikring" is insurance and "Strømming" no power.
+const NAME_HINTS = ([
+  ['insurance', ['*forsikring*', '*insurance']],
+  ['dining', ['servering', 'restaurant*', 'dining', 'lunsj*', 'lunch*', 'kantine*', 'kaffe*', 'takeaway', 'take away', 'mat ute', 'spise ute']],
+  ['groceries', ['mat', 'matbudsjett*', 'matvare*', 'mathandel', 'matkasse*', 'matinnkjop*', 'dagligvare*', 'food', 'grocer*', 'handel', 'storhandel', 'ukehandel']],
+  ['transport', ['transport*', 'buss*', 'tog', 'kollektiv*', 'reisekort', 'drivstoff*', 'bensin*', 'diesel', 'fuel', '*parkering*', 'bompenge*', 'lading', 'billading', 'elbillading']],
+  ['travel', ['reise', 'reiser', 'ferie', 'ferietur*', 'travel']],
+  ['health', ['helse*', 'health', 'lege*', 'tannlege*', 'medisin*', 'apotek*', 'fysio*', 'psykolog*']],
+  ['personalcare', ['frisor*', 'hudpleie*', 'personlig pleie']],
   ['entertainment', ['underholdning', 'entertainment', 'kino', 'gaming']],
-  ['shopping', ['shopping', 'klær', 'clothes', 'shopp']],
-];
+  ['utilities', ['strom', 'strommen', 'stromregning*', 'nettleie*', 'electric*', 'power', 'mobil', 'mobilen', 'mobilabonnement*', 'mobiltelefon*', 'telefon*', 'phone', 'internett*', 'internet', 'bredband*']],
+  ['subscriptions', ['stromming*', 'strommetjeneste*', 'streaming*', 'netflix', 'spotify', 'avis', 'aviser', 'abonnement*', 'subscription*']],
+  ['housing', ['husleie*', 'leie', 'felleskostnad*', 'fellesutgift*', 'kommunale avgift*', 'rent']],
+  ['shopping', ['shopping', 'klesshopping', 'klaer', 'clothes']],
+] as [CategoryKey, string[]][]).map(([category, keywords]) => [category, keywordPattern(keywords)] as const);
 
 /**
  * Best-guess spending category for a *fixed-expense name*, or undefined when
@@ -323,9 +331,9 @@ const NAME_HINTS: [CategoryKey, string[]][] = [
  * a fixed expense (e.g. "Mat") to the category its real transactions land in.
  */
 export function suggestCategoryForExpenseName(name: string): CategoryKey | undefined {
-  const haystack = ` ${name.toLowerCase()} `;
-  for (const [category, keywords] of NAME_HINTS) {
-    if (keywords.some((kw) => haystack.includes(kw))) return category;
+  const text = foldNordic(name.toLowerCase());
+  for (const [category, pattern] of NAME_HINTS) {
+    if (pattern.test(text)) return category;
   }
   return undefined;
 }

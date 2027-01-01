@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { Check, FileText, Loader2, Maximize2, Upload, X } from 'lucide-react';
 import { format, parse } from 'date-fns';
-import { useFinance, type BonusType } from '../context/FinanceContext';
+import { useFinance, type BonusType, type DailyTransaction } from '../context/FinanceContext';
 import { dateFnsLocale } from '../i18n/locale';
 import { BONUS_TYPE_ORDER, bonusTypeLabels } from './bonusTypeLabels';
 import { useFocusTrap } from '../hooks/useFocusTrap';
@@ -11,7 +11,9 @@ import {
   parsePayslip, parsePayslipAmount, payslipBonusDrafts, PROVIDERS,
   type ParsedPayslip, type PayslipBonus, type PayslipReimbursement,
 } from '../lib/payslip';
-import { applyPayslipRefunds, linkPayslipLine, outlayLinkCandidates, type PayslipRefundResult } from '../lib/outlays';
+import {
+  applyPayslipRefunds, claimHandRefunds, linkableAmount, linkPayslipLine, outlayLinkCandidates, refundParts, suggestedPartialRefund, type PayslipRefundResult,
+} from '../lib/outlays';
 import { txDisplayName } from '../lib/labelRules';
 import { OutlayLinkPicker } from './OutlayLinkPicker';
 
@@ -178,17 +180,22 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
     const byMonth = new Map<string, MonthRefunds>();
     const months = JSON.parse(refundKey) as [string, string, PayslipReimbursement[]][];
     for (const [month, payDate, lines] of months) {
-      for (const [ref, ids] of Object.entries(handLinks[month] ?? {})) txs = linkPayslipLine(txs, ids, month, ref);
+      // Refunds typed in before the import are lines too, so the user can change them here.
+      txs = claimHandRefunds(txs, lines, month).txs;
+      for (const [ref, ids] of Object.entries(handLinks[month] ?? {})) {
+        txs = linkPayslipLine(txs, ids, month, ref, lines.find((l) => l.ref === ref)?.amount);
+      }
       const applied = applyPayslipRefunds(txs, lines, month, payDate);
       txs = applied.txs;
       byMonth.set(month, { ...applied.result, reopened: applied.reopened.length, lines, payDate, linked: new Map() });
     }
     // The lines linked by hand (here or earlier) and their rows.
     for (const tx of txs) {
-      const mark = tx.outlayRefund;
-      const res = mark && mark.source === 'manual' && mark.ref ? byMonth.get(mark.month) : undefined;
-      if (!res || !res.lines.some((l) => l.ref === mark!.ref)) continue;
-      res.linked.set(mark!.ref!, [...(res.linked.get(mark!.ref!) ?? []), tx.id]);
+      for (const { month, source, ref } of refundParts(tx)) {
+        const res = source === 'manual' && ref ? byMonth.get(month) : undefined;
+        if (!res || !ref || !res.lines.some((l) => l.ref === ref)) continue;
+        res.linked.set(ref, [...(res.linked.get(ref) ?? []), tx.id]);
+      }
     }
     return { txs, byMonth };
   }, [dailyTransactions, refundKey, handLinks]);
@@ -215,6 +222,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
         base: numOr0(r.base),
         holidayPay: Number.isNaN(holiday) ? undefined : holiday,
         ...(r.reimbursements ? { reimbursements: r.reimbursements } : {}),
+        ...(r.payDate ? { payDate: r.payDate } : {}),
       });
       // Net pay is the real take-home — overwrite the month's budget income.
       setMonthlyIncomeForMonth(r.month, net);
@@ -242,11 +250,16 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
     const open = linking?.month === month && linking.ref === line.ref;
     const b = t.budgetPage;
     const byId = new Map(dailyTransactions.map((tx) => [tx.id, tx]));
+    const linkable = new Map(refunds.txs.map((tx) => [tx.id, tx]));
+    const suggested = ids.length ? null : suggestedPartialRefund(refunds.txs, line, res.payDate, month, res.lines);
     return (
       <div key={line.ref}>
-        <div className="flex items-center gap-2.5 py-1.5 border-t border-[var(--border)] text-[12.5px]">
+        <div className="flex flex-wrap items-center gap-x-2.5 py-1.5 border-t border-[var(--border)] text-[12.5px]">
           <span className="font-mono text-[11.5px] tabular-nums" style={{ color: 'var(--text-3)' }}>{line.ref}</span>
           <span style={{ color: 'var(--text-1)' }}>{b.outlayLinkLine}</span>
+          {suggested && !open && (
+            <span className="order-last w-full text-[11px]" style={{ color: 'var(--text-3)' }}>{b.outlayLinkSuggested.replace('{name}', txDisplayName(suggested, labelRules))}</span>
+          )}
           {ids.length > 0 && !open && (
             <span style={{ color: 'var(--positive)' }}>{b.outlayLinkLinked.replace('{n}', String(ids.length))}</span>
           )}
@@ -268,9 +281,11 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
               line={line}
               // The rows as the ledger has them now, so a row linked here
               // still shows in the group it came from.
-              candidates={outlayLinkCandidates(refunds.txs, { month, ref: line.ref, until: res.payDate, transferIds: internalTransferIds })
+              candidates={outlayLinkCandidates(refunds.txs, { month, ref: line.ref, amount: line.amount, until: res.payDate, transferIds: internalTransferIds })
                 .map((tx) => byId.get(tx.id) ?? tx)}
+              amountOf={(tx) => linkableAmount(linkable.get(tx.id) ?? tx, month, line.ref, line.amount)}
               initial={ids}
+              suggested={suggested?.id}
               onConfirm={(picked) => {
                 setHandLinks((prev) => ({ ...prev, [month]: { ...prev[month], [line.ref]: picked } }));
                 setLinking(null);
@@ -288,7 +303,9 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
     const res = refunds.byMonth.get(month);
     if (!res || (res.matched.length === 0 && res.unmatched.length === 0 && res.reopened === 0 && res.linked.size === 0)) return null;
     const linkLines = res.lines.filter((l) => res.linked.has(l.ref) || res.unmatched.includes(l));
-    const byId = new Map(dailyTransactions.map(tx => [tx.id, tx]));
+    const byId = new Map(refunds.txs.map(tx => [tx.id, tx]));
+    const paidBy = (tx: DailyTransaction, ref: string) =>
+      refundParts(tx).find(p => p.month === month && p.ref === ref)?.amount ?? tx.amount;
     const rows = res.matched.flatMap(m => m.ids.map(id => ({ tx: byId.get(id), ref: m.ref })))
       .filter((x): x is { tx: NonNullable<typeof x.tx>; ref: string } => !!x.tx);
     const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
@@ -307,7 +324,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
                 <li key={tx.id} className="font-mono tabular-nums text-[11.5px]">
                   {'· '}{im.refundsRow
                     .replace('{description}', txDisplayName(tx, labelRules))
-                    .replace('{amount}', formatCurrency(tx.amount))
+                    .replace('{amount}', formatCurrency(paidBy(tx, ref)))
                     .replace('{ref}', ref)}
                 </li>
               ))}
@@ -341,14 +358,18 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
       updateRow(i, { bonusPicks: r.bonusPicks.map((p, k) => (k === j ? { ...p, ...patch } : p)) });
     return (
       <div className="text-[12px] space-y-0.5" style={{ color: 'var(--text-2)' }}>
-        <div className="pt-1.5 font-semibold" style={{ color: 'var(--text-1)' }}>{im.bonusTitle}</div>
+        <div className="pt-1.5 font-semibold" style={{ color: 'var(--text-1)' }}>{drafts.some(d => d.type === 'commission') ? im.bonusCommissionTitle : im.bonusTitle}</div>
         {drafts.map((d, j) => {
           const pick = r.bonusPicks[j] ?? { skip: false, type: null };
+          const commission = (pick.type ?? d.type) === 'commission';
           const hint = d.registered
-            ? im.bonusAlreadyHint
-              .replace('{amount}', formatCurrency(d.amount))
+            ? (d.storedAmount !== undefined ? (d.storedAmount === d.slipAmount ? im.commissionSumHint : im.commissionDiffersHint) : commission ? im.commissionAlreadyHint : im.bonusAlreadyHint)
+              .replace('{amount}', formatCurrency(d.storedAmount ?? d.amount))
+              .replace('{slip}', formatCurrency(d.slipAmount ?? d.amount))
               .replace('{month}', format(parse(r.month, 'yyyy-MM', new Date()), 'MMMM yyyy', { locale: dateLocale }))
-            : (d.jobId ? im.bonusSaveHint : im.bonusSaveHintNoJob)
+            : (commission
+              ? (d.jobId ? im.commissionSaveHint : im.commissionSaveHintNoJob)
+              : (d.jobId ? im.bonusSaveHint : im.bonusSaveHintNoJob))
               .replace('{date}', format(parse(d.date, 'yyyy-MM-dd', new Date()), 'dd.MM.yyyy'));
           return (
             <div key={j}>

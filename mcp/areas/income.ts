@@ -10,16 +10,18 @@ import {
   SALARY_CHANGE_TYPES, BONUS_TYPES, PAY_PERIODS,
   addJob, updateJob, deleteJob, addSalary, updateSalary, deleteSalary, addBonus, updateBonus, deleteBonus,
   addOvertime, updateOvertime, deleteOvertime, addHoursSnapshot, updateHoursSnapshot, deleteHoursSnapshot,
+  addBilledHours, updateBilledHours, deleteBilledHours,
   setPayslip, deletePayslip, setTaxCard, setPayday,
 } from '../mutations';
 import { runReport } from '../tools/write';
 import { getData, getInflation } from '../client';
 import { payslipList, salaryAndTax } from '../derive';
-import { salaryHistory } from '../deriveExtra';
+import { billing, salaryHistory } from '../deriveExtra';
 import { jsonResult } from '../util';
 import { action, deleteKind, fieldsOf, recordId, recordKind, recordMonth, view, type Area } from './types';
 
 const kr = z.number().min(0);
+const billedHours = z.number().min(0).max(10_000);
 const pct = z.number().min(0).max(100);
 const month12 = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -38,6 +40,12 @@ const jobFields = {
   contractedHoursPerWeek: z.number().min(0).max(168).optional().describe('Contracted hours per week. Default 37.5 on create.'),
 };
 
+const billingRateHelp = 'Kr per hour the client pays, ex. VAT: the default rate of new billed_hours rows. On update null = none.';
+const commissionPctHelp = 'Commission as percent of the invoiced amount, for commissionAtPct in get_income view billing. On update null = none.';
+const bonusTypeHelp = 'Required on create. "commission" = provisjon: needs jobId, and follows the OTP bonus choice.';
+const bonusHolidayHelp = 'Gives holiday pay (feriepenger). Default: true for a commission, else false. true when the bonus comes from the user\'s own work, false when it follows the company\'s result or is a fixed amount. Overtime always does.';
+const bonusInBudgetHelp = `${inBudgetHelp} Default on create: true for a commission, else false. Give false when the month's payslip or income override already holds it.`;
+
 const overtimeHours = z.number().min(0).max(10_000).describe('Overtime hours worked. Required on create.');
 const overtimeAmount = kr.describe('Gross amount paid in kr. Required on create.');
 
@@ -48,8 +56,8 @@ export const incomeArea: Area = {
       kind: 'read',
       name: 'get_income',
       title: 'Salary, tax, salary history and payslips',
-      about: 'Income (Lønn): today\'s jobs, salary and income tax, the salary history per year, and the stored payslips. The ids of jobs, salary rows, bonuses, overtime and hours rows feed edit_income.',
-      purpose: 'salary, tax, history, payslips',
+      about: 'Income (Lønn): today\'s jobs, salary and income tax, the salary history per year, the stored payslips, and billed hours against pay. The ids of jobs, salary rows, bonuses, overtime and hours rows feed edit_income.',
+      purpose: 'salary, tax, history, payslips, billed hours',
       views: [
         view({
           name: 'summary',
@@ -62,7 +70,7 @@ export const incomeArea: Area = {
         }),
         view({
           name: 'history',
-          line: 'the Salary page\'s history for every year since the first salary row: gross base, on-call, bonus, overtime and total; salaryChangePct and cpiChangePct (average pay and CPI against the year before, null for the first year; CPI 0 when not available, see cpiAvailable), realGapPct (salary minus CPI), hoursPerWeek and effectiveHourly. '
+          line: 'the Salary page\'s history for every year since the first salary row: gross base, on-call, bonus, `commission` (only in a year with any), overtime and total, and `byJob` (the total per job, only when a year has more than one job); salaryChangePct and cpiChangePct (average pay and CPI against the year before, null for the first year; CPI 0 when not available, see cpiAvailable), realGapPct (salary minus CPI), hoursPerWeek and effectiveHourly. '
             + 'With year: that year\'s months (base and total annual pay, hours, nominal and real hourly pay) and its salary rows, bonuses, overtime and actual-hours rows with their ids.',
           args: { year: z.number().int().min(1950).max(2100).optional().describe('A year for the detail; leave out for the per-year table only.') },
           run: async ({ year }) => {
@@ -81,6 +89,13 @@ export const incomeArea: Area = {
           run: async () => jsonResult(payslipList((await getData()).blob)),
           example: {},
         }),
+        view({
+          name: 'billing',
+          line: 'hours billed to clients (`rows`, with ids), each job\'s billingRate and commissionPct, and invoiced (ex. VAT) against gross pay per job, by month (those with billed hours) and year (also the job\'s commission paid in other months, `otherCommission`). commissionAtPct = commissionPct of the month\'s invoiced amount, to record as a bonus of type "commission".',
+          args: {},
+          run: async () => jsonResult(billing((await getData()).blob)),
+          example: {},
+        }),
       ],
       hints: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
@@ -88,19 +103,21 @@ export const incomeArea: Area = {
       kind: 'write',
       name: 'edit_income',
       title: 'Change jobs, salary, bonuses, overtime, hours, payslips, the tax card and the payday',
-      about: 'Change income (Lønn): add or change a job (or end it), a salary entry, a bonus, an overtime payout or the hours actually worked; store a month\'s payslip, set the tax card (skattekort) or the payday.',
-      purpose: 'jobs, salary, bonus, overtime, hours, payslips, tax card, payday',
+      about: 'Change income (Lønn): add or change a job (or end it), a salary entry, a bonus or commission, an overtime payout, the hours actually worked or the hours billed to a client; store a month\'s payslip, set the tax card (skattekort) or the payday.',
+      purpose: 'jobs, salary, bonus, commission, overtime, hours, billed hours, payslips, tax card, payday',
       kinds: [
         recordKind({
           name: 'job',
           line: 'a job (employment), as the Salary page\'s job dialog (ids in get_income view summary jobs). On create: employer and startDate. '
-            + 'To record that you left a job, update its endDate; ending a job does not touch its salary, bonus, overtime or hours rows.',
+            + 'To record that you left a job, update its endDate; ending a job does not touch its other rows.',
           create: {
             employer: z.string().trim().min(1).max(200).describe('Required on create.'),
             ...jobFields,
             startDate: month12.describe("First month worked 'YYYY-MM'. Required on create."),
             endDate: month12.optional().describe("Last month worked 'YYYY-MM'. Leave out for a current job; on update null makes it a current job again."),
             onCallAnnual: kr.optional().describe('Extra gross kr per year from on-call (vakt). Leave out for none; on update null = none.'),
+            billingRate: kr.optional().describe(billingRateHelp),
+            commissionPct: pct.optional().describe(commissionPctHelp),
             initialSalary: z.number().positive().optional()
               .describe('Create only. Gross annual salary in kr at the start; records a salary entry of type "initial" from startDate.'),
             endPreviousJobs: z.boolean().optional()
@@ -112,6 +129,8 @@ export const incomeArea: Area = {
             ...jobFields,
             endDate: month12.nullable().optional().describe("Last month worked 'YYYY-MM'. Leave out for a current job; on update null makes it a current job again."),
             onCallAnnual: kr.nullable().optional().describe('Extra gross kr per year from on-call (vakt). Leave out for none; on update null = none.'),
+            billingRate: kr.nullable().optional().describe(billingRateHelp),
+            commissionPct: pct.nullable().optional().describe(commissionPctHelp),
           },
           newId: () => crypto.randomUUID(),
           build: (blob, input) => {
@@ -145,23 +164,25 @@ export const incomeArea: Area = {
         }),
         recordKind({
           name: 'bonus',
-          line: 'a bonus payment (ids in get_income view summary bonusesThisYear, older years in get_income view history with year). On create: date, amount and type. '
+          line: 'a bonus or commission (provisjon) payment (ids in get_income view summary bonusesThisYear, older years in get_income view history with year). On create: date, amount and type. '
             + 'OTP already posted for it is not taken back when it is edited down; edited up, only the extra pay posts, within the 12G room left for the year.',
           create: {
             date: isoDate.describe("Payout date 'YYYY-MM-DD'. Required on create."),
             amount: kr.describe('Gross amount in kr. Required on create.'),
-            type: bonusTypeEnum.describe('Required on create.'),
+            type: bonusTypeEnum.describe(bonusTypeHelp),
             jobId: z.string().min(1).optional().describe(`${rowJobIdHelp} Must exist when given.`),
-            includeInBudget: z.boolean().optional().describe(inBudgetHelp),
+            includeInBudget: z.boolean().optional().describe(bonusInBudgetHelp),
+            holidayPay: z.boolean().optional().describe(bonusHolidayHelp),
             notes: z.string().optional().describe(notesHelp),
           },
           update: {
             id: z.string().min(1).describe('For update only: the bonus\'s id (from get_income view summary bonusesThisYear, or get_income view history with year).'),
             date: isoDate.optional().describe("Payout date 'YYYY-MM-DD'. Required on create."),
             amount: kr.optional().describe('Gross amount in kr. Required on create.'),
-            type: bonusTypeEnum.optional().describe('Required on create.'),
+            type: bonusTypeEnum.optional().describe(bonusTypeHelp),
             jobId: z.string().min(1).nullable().optional().describe(`${rowJobIdHelp} Must exist when given.`),
-            includeInBudget: z.boolean().optional().describe(inBudgetHelp),
+            includeInBudget: z.boolean().optional().describe(bonusInBudgetHelp),
+            holidayPay: z.boolean().optional().describe(bonusHolidayHelp),
             notes: z.string().max(1000).optional().describe(notesHelp),
           },
           // An app-made id holds the time the row was made, which the OTP record reads (pensionAccrual otpRecordOf).
@@ -214,6 +235,28 @@ export const incomeArea: Area = {
           build: (blob, input) => (input.create ? addHoursSnapshot(blob, fieldsOf(input)) : updateHoursSnapshot(blob, fieldsOf(input))),
           example: { create: { periodMonth: '2027-02', actualHoursPerWeek: 39, jobId: 'j1' }, update: { id: 'hs1', actualHoursPerWeek: 41 } },
         }),
+        recordKind({
+          name: 'billed_hours',
+          line: 'hours billed to a client in a month (ids in get_income view billing). On create: jobId, periodMonth and hours; rate when the job has no billingRate. One row per client when a month has several.',
+          create: {
+            jobId: z.string().min(1).describe(`${jobIdHelp} Required on create.`),
+            periodMonth: month12.describe("'YYYY-MM' the hours were worked. Required on create."),
+            hours: billedHours.describe('Hours billed. Required on create.'),
+            rate: kr.optional().describe('Kr per hour, ex. VAT. Default on create: the job\'s billingRate.'),
+            notes: z.string().max(1000).optional().describe(notesHelp),
+          },
+          update: {
+            id: z.string().min(1).describe('For update only: the row\'s id (from get_income view billing).'),
+            jobId: z.string().min(1).optional().describe(`${jobIdHelp} Required on create.`),
+            periodMonth: month12.optional().describe("'YYYY-MM' the hours were worked. Required on create."),
+            hours: billedHours.optional().describe('Hours billed. Required on create.'),
+            rate: kr.optional().describe('Kr per hour, ex. VAT. Default on create: the job\'s billingRate.'),
+            notes: z.string().max(1000).optional().describe(notesHelp),
+          },
+          newId: () => makeId('bil'),
+          build: (blob, input) => (input.create ? addBilledHours(blob, fieldsOf(input)) : updateBilledHours(blob, fieldsOf(input))),
+          example: { create: { jobId: 'j1', periodMonth: '2027-01', hours: 130, rate: 1200 }, update: { id: 'bh1', hours: 140 } },
+        }),
       ],
       actions: [
         action({
@@ -232,9 +275,9 @@ export const incomeArea: Area = {
               amount: z.number().positive().describe('Kr paid back on the line.'),
             })).max(100).nullable().optional().describe(
               'Expense refund lines on the payslip (Tripletex «Ansattutlegg nummer …»), all part of net. Stored on the payslip; the budget then takes exactly their total out of the month\'s income. '
-              + 'Each line is matched to open outlays paid on or before the month\'s payday (nominal day, no weekend shift; month end without a payday): one of the same amount, else the smallest set that adds up. Those are marked refunded. '
+              + 'A refund marked by hand that month without ref, of the same amount, is that line (it gets the ref and is in neither list). Each other line is matched to open outlays paid on or before the slip\'s pay date (as the app\'s import stored it, else the nominal payday, no weekend shift; month end without a payday): one of the same amount, else the smallest set that adds up; never the rest of an outlay that has a refund by hand of the line\'s amount under another ref or month (the line stays in unmatched). Those are marked refunded. '
               + 'Leave out to keep the lines already stored for the month (nothing is matched again). [] says the slip has none; null removes the lines so the month falls back to the outlays marked by hand. When lines are replaced or removed, the month\'s earlier payslip matches are opened first. '
-              + 'The result has refunds { matched, unmatched } (null when no lines were given) and reopened (ids of earlier matches open again).',
+              + 'The result has refunds { matched, unmatched, suggested } (null when no lines were given; suggested, when present, names the one open outlay an unmatched line may pay back in part: ask the user, then edit_transactions action mark_refunded with that id, amount, ref and this month) and reopened (ids of earlier matches open again).',
             ),
           },
           call: (input) => runReport((blob) => setPayslip(blob, input)),
@@ -270,7 +313,7 @@ export const incomeArea: Area = {
   deletes: [
     deleteKind({
       name: 'job',
-      line: 'a job with its salary, bonus, overtime and hours rows (OTP already posted for them stays); an OTP scheme linked to it falls back to every job\'s pay. To record that you left a job, use edit_income update with its endDate instead.',
+      line: 'a job with its salary, bonus, overtime, hours and billed-hours rows (OTP already posted for them stays); an OTP scheme linked to it falls back to every job\'s pay. To record that you left a job, use edit_income update with its endDate instead.',
       keys: { id: recordId },
       build: (blob, keys) => deleteJob(blob, keys),
       example: { id: 'j1' },
@@ -302,6 +345,13 @@ export const incomeArea: Area = {
       keys: { id: recordId },
       build: (blob, keys) => deleteHoursSnapshot(blob, keys),
       example: { id: 'hs1' },
+    }),
+    deleteKind({
+      name: 'billed_hours',
+      line: 'a billed-hours row.',
+      keys: { id: recordId },
+      build: (blob, keys) => deleteBilledHours(blob, keys),
+      example: { id: 'bh1' },
     }),
     deleteKind({
       name: 'payslip',

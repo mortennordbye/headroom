@@ -12,14 +12,17 @@
 
 import type { ExportPayload, Pension } from '../src/context/FinanceContext';
 import { DEFAULT_PENSION } from '../src/lib/appDefaults';
+import { importAnswersGainReview } from '../src/lib/gainReview';
 import {
   accountLabel, changeSinceLastImport, isAksjesparekonto, isEmptyAccount, nextHoldingsAfterImport, planHoldingsMerge, returnPct,
   returnSinceStart, sanitizeHoldings, sumHoldings, withKnownAccounts,
   type HoldingTarget, type HoldingsAccount, type HoldingsImport, type HoldingsPlan, type HoldingsState,
 } from '../src/lib/holdings/model';
+import { depositsAfterImport } from '../src/lib/holdings/askRoom';
 import { accountTotals, avgMonthlySaving, depositsUnknown, dividendsInYear, knownReturn, unknownMoves, type FlowsByAccount } from '../src/lib/holdings/flows';
 import { accountIdFromFileName, NordnetCsvError, parseNordnetCsvFiles } from '../src/lib/holdings/nordnetCsv';
 import { isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv } from '../src/lib/holdings/nordnetTransactions';
+import type { Wall } from '../src/lib/reminders';
 import { stableStringify } from '../src/lib/stableStringify';
 import { diff, type FieldChange } from './util';
 
@@ -74,6 +77,13 @@ function readFiles(files: CsvFile[]): HoldingsImport {
 /** Today in Oslo as YYYY-MM-DD: the app takes the browser's day, and the MCP host may run on UTC. */
 export function osloDay(d: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Oslo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
+/** Now as Oslo wall-clock time, which the reminder rules read. */
+export function osloWall(d: Date = new Date()): Wall {
+  const [h, mi] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Oslo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d).split(':').map(Number);
+  const [y, m, day] = osloDay(d).split('-').map(Number);
+  return { y, m, d: day, h, mi };
 }
 
 /** The figures a plan writes, by the name edit_assets action update_balances and edit_pension use. */
@@ -205,12 +215,22 @@ export function applyPreparedImport(blob: ExportPayload, prev: HoldingsState, im
   if (!same(prev.history, next.history)) changes.push(diff('holdings.history', prev.history.at(-1) ?? null, next.history.at(-1) ?? null));
   if (!same(prev.flows, next.flows)) changes.push(diff('holdings.flows', flowsView(prev.flows, prev.accounts), flowsView(next.flows, next.accounts)));
 
+  const afterImport = depositsAfterImport(blob.assets, next, date);
+  if (afterImport !== blob.assets) {
+    changes.push(diff('assets.portfolioDeposits', blob.assets.portfolioDeposits ?? null, null));
+    blob.assets = afterImport;
+  }
   if (plan.portfolio !== undefined) {
     const a = blob.assets;
     const gain = plan.unrealizedGain ?? a.unrealizedGain;
     if (a.portfolio !== plan.portfolio) changes.push(diff('assets.portfolio', a.portfolio, plan.portfolio));
     if (a.unrealizedGain !== gain) changes.push(diff('assets.unrealizedGain', a.unrealizedGain, gain));
     blob.assets = { ...a, portfolio: plan.portfolio, unrealizedGain: gain };
+    if (a.gainReviewMonth && importAnswersGainReview(plan, imp, prev.accounts)) {
+      changes.push(diff('assets.gainReviewMonth', a.gainReviewMonth, null));
+      delete blob.assets.gainReviewMonth;
+      delete blob.assets.gainReviewAmount;
+    }
   }
   const pensionPatch: Partial<Pension> = {};
   if (plan.pkb !== undefined) pensionPatch.pkbBalance = plan.pkb;

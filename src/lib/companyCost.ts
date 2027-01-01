@@ -4,8 +4,15 @@
  * share of the overhead), what one billable hour must pay for, and how the
  * company result moves with utilization, rates, salaries and realization.
  *
- * Fixed pay only. Every person's cost is `calcEmployerCost` with the flat
- * overhead of the simple mode switched off (the cost lines here replace it).
+ * Every person's cost is `calcEmployerCost` with the flat overhead of the
+ * simple mode switched off (the cost lines here replace it).
+ *
+ * Pay is fixed per group, or, for a delivery group, commission: a % of what the
+ * group invoices (after realization, without VAT) and nothing else. The % is the
+ * salary alone (`commissionCovers` "pay"), or all of the salary cost ("all").
+ * Commission earns nothing in the holiday weeks, so the whole holiday-pay rate
+ * comes on top (no ferietrekk). In the results `avgGross` is the worked-out pay,
+ * so every reader of a group's pay must read the result, not the stored group.
  *
  * Hours come from the calendar: paid = weekdays × hours per day. Available =
  * (paid − weekday public holidays − holiday days) × (1 − sick % − internal %).
@@ -39,8 +46,11 @@
  * pool give finite numbers, never NaN or Infinity.
  */
 
-import { calcEmployerCost, type EmployerCostConfig, type BillingRateConfig } from './employerCost';
+import { calcEmployerCost, calcFairGross, type EmployerCostConfig, type BillingRateConfig } from './employerCost';
 import { weekdaysInYear, weekdayHolidays, corporateTaxPct } from './norwegianCalendar';
+import { hoursKept, sanitizeClientLoss, type CompanyClientLoss } from './companyClientLoss';
+import { hireHours, hireInUse, hirePartOfYear, sanitizeHire, HIRE_COST_ID, HIRE_GROUP_ID, type CompanyHire } from './companyHire';
+import { sanitizeCashFields, type StoredCashFields } from './companyCashFields';
 import { coerceNumber } from './sanitizePayload';
 import { sanitizeQuick, type CompanyQuick } from './companySetup';
 import { sanitizeAccounts, type CompanyAccounts } from './companyAccounts';
@@ -48,6 +58,10 @@ import { isStyrkCode, type StyrkCode } from './marketWage';
 import { folketrygdParamsFor } from './folketrygd';
 
 export type CompanyGroupKind = 'delivery' | 'support';
+
+export type CompanyPayType = 'fixed' | 'commission';
+/** What the commission % covers: the salary alone, or salary, holiday pay, pension and AGA together. */
+export type CommissionCovers = 'pay' | 'all';
 
 export interface CompanyGroup {
   id: string;
@@ -58,7 +72,19 @@ export interface CompanyGroup {
   billablePct: number;    // share of AVAILABLE hours
   hourlyRate: number;     // list price
   realizationPct: number; // share of the list price the client really pays
+  /** Missing: fixed. Commission counts on a delivery group only (`onCommission`); `avgGross` then waits for a return to fixed pay. */
+  payType?: CompanyPayType;
+  /** Commission, % of what the group invoices. */
+  commissionPct?: number;
+  /** Missing: "pay". */
+  commissionCovers?: CommissionCovers;
 }
+
+/** The commission a group starts at when its pay type is changed to commission. */
+export const DEFAULT_COMMISSION_PCT = 47;
+
+/** Whether the group's pay follows what it invoices. A support group always has fixed pay. */
+export const onCommission = (g: Pick<CompanyGroup, 'kind' | 'payType'>) => g.kind === 'delivery' && g.payType === 'commission';
 
 export type CostLinePer = 'company' | 'head' | 'pctOfSalary';
 
@@ -72,8 +98,15 @@ export interface CompanyCostLine {
 export interface CompanyLevers {
   utilizationPp: number;  // delivery groups' billable share, percentage points
   ratePct: number;        // all hourly rates, %
-  salaryPct: number;      // the groups' salaries, % (yours comes from the salary page)
+  salaryPct: number;      // the groups' fixed salaries, % (yours comes from the salary page; commission follows the billing)
   realizationPp: number;  // all realization, percentage points
+}
+
+/** The levers, the loss of the largest client while that scenario is on, and a new hire while it is on. */
+export interface CompanyWhatIf extends CompanyLevers {
+  clientLoss?: CompanyClientLoss;
+  /** Counts in its own year and with a delivery group only (`hireInUse`). */
+  hire?: CompanyHire;
 }
 
 export interface CompanyModel {
@@ -108,6 +141,12 @@ export interface CompanyModel {
   owners?: CompanyOwner[];
   /** A salary to compare with today's, for "Your pay next to what you bring in". Missing: none. */
   salaryTarget?: CompanySalaryTarget;
+  /** "Mister største kunde" (a scenario): beside the levers, never written into the groups. Missing: never chosen. */
+  clientLoss?: CompanyClientLoss;
+  /** "Ny ansettelse": beside the levers and the scenarios, never written into the groups. Missing: never chosen. */
+  hire?: CompanyHire;
+  /** "Penger på konto" (companyCash.ts): only the fields the user has set. It does not move the year's results. */
+  cash?: StoredCashFields;
 }
 
 export interface CompanyResale {
@@ -147,6 +186,8 @@ export interface CompanyContext {
   hoursPerDay: number;
   /** Your gross salary (the salary page, or its override on this page). */
   ownGross: number;
+  /** The part of `ownGross` the pension plan leaves out (on-call from the salary page). Absent = none. */
+  ownOtpLeftOut?: number;
   otpPct: number;
   /** Holiday pay and AGA. Its flat overhead fields are ignored here. */
   costConfig: EmployerCostConfig;
@@ -225,12 +266,24 @@ export interface CompanyHours {
   available: number;
 }
 
+/** A person's yearly cost in parts. */
+export interface PersonCostParts {
+  gross: number;
+  holiday: number;
+  pension: number;
+  aga: number;
+  total: number;
+}
+
+/** `avgGross` is the pay used: the fixed salary with the levers, or the worked-out commission. */
 export interface GroupResult extends CompanyGroup {
   billableHours: number;   // per FTE
   costPerFte: number;
   revenuePerFte: number;
   cost: number;
   revenue: number;
+  /** A commission group only: `costPerFte` line by line. */
+  costParts?: PersonCostParts;
 }
 
 export interface CostLineResult extends CompanyCostLine {
@@ -311,16 +364,39 @@ export function companyHours(model: CompanyModel, year: number, hoursPerDay: num
   return { weekdays, paid, publicHolidayHours, holidayHours, sick, internal, available };
 }
 
-/** A person's yearly cost in parts: salary, holiday pay, OTP and AGA. No flat overhead. */
-export function personCostParts(gross: number, ctx: CompanyContext) {
-  const cfg = { ...ctx.costConfig, overheadAnnual: 0, overheadPct: 0 };
-  const e = calcEmployerCost(gross, ctx.otpPct, cfg, ctx.holidayPayInSalary, ctx.year, ctx.otpCap);
+const withoutOverhead = (ctx: CompanyContext): EmployerCostConfig => ({ ...ctx.costConfig, overheadAnnual: 0, overheadPct: 0 });
+
+/**
+ * A person's yearly cost in parts: salary, holiday pay, OTP and AGA. No flat overhead. `otpLeftOut` is pay without OTP.
+ * `holidayPayInSalary` false puts the whole holiday-pay rate on top (commission).
+ */
+export function personCostParts(gross: number, ctx: CompanyContext, otpLeftOut = 0, holidayPayInSalary = ctx.holidayPayInSalary): PersonCostParts {
+  const e = calcEmployerCost(gross, ctx.otpPct, withoutOverhead(ctx), holidayPayInSalary, ctx.year, ctx.otpCap, otpLeftOut);
   return { gross: fin(e.gross), holiday: fin(e.feriepenger), pension: fin(e.employerPension), aga: fin(e.payrollTax), total: fin(e.totalEmployerCost) };
 }
 
+/**
+ * The cost lines in whole kroner, so that what is shown adds up to the shown
+ * total. The employer tax takes the rounding rest (the pay when there is no tax).
+ */
+export function shownCostParts(p: PersonCostParts): PersonCostParts {
+  const s = { gross: Math.round(p.gross), holiday: Math.round(p.holiday), pension: Math.round(p.pension), aga: Math.round(p.aga), total: Math.round(p.total) };
+  s[p.aga > 0 ? 'aga' : 'gross'] += s.total - s.gross - s.holiday - s.pension - s.aga;
+  return s;
+}
+
+/** A commission group's cost per FTE from what one FTE invoices. With "all" the salary is the one whose whole cost is the commission. */
+function commissionCostParts(g: CompanyGroup, revenuePerFte: number, ctx: CompanyContext): PersonCostParts {
+  const commission = revenuePerFte * clamp(g.commissionPct ?? 0, 0, 100) / 100;
+  if (g.commissionCovers !== 'all') return personCostParts(commission, ctx, 0, false);
+  const gross = calcFairGross(commission, 1, ctx.otpPct, withoutOverhead(ctx), 0, false, ctx.year, ctx.otpCap);
+  // The whole cost is the commission itself, so it is set as such and has no rounding noise from the way back.
+  return { ...personCostParts(gross, ctx, 0, false), total: commission };
+}
+
 /** A person's yearly cost: salary, holiday pay, OTP, AGA. No flat overhead. */
-function personCost(gross: number, ctx: CompanyContext): number {
-  return personCostParts(gross, ctx).total;
+function personCost(gross: number, ctx: CompanyContext, otpLeftOut = 0): number {
+  return personCostParts(gross, ctx, otpLeftOut).total;
 }
 
 /** 6G for the year: the most NAV pays in parental benefit per year. */
@@ -343,41 +419,71 @@ export const LEAVE_HOLIDAY_PAY_WEEKS = 12;
 export const leaveHolidayRefund = (benefit: number) =>
   Math.max(0, fin(benefit)) * LEAVE_HOLIDAY_PAY_PCT / 100 * LEAVE_HOLIDAY_PAY_WEEKS / 52;
 
-/** The groups with the levers applied (the "what if"), clamped to valid ranges. */
-function leveredGroup(g: CompanyGroup, l: CompanyLevers): CompanyGroup {
+/** The group whose pay a person on leave has: yours, else the first delivery group. */
+export const leaveGroupOf = (groups: GroupResult[], selfGroupId: string | null) =>
+  groups.find((g) => g.id === selfGroupId) ?? groups.find((g) => g.kind === 'delivery');
+
+/** What the model is calculated with now: its levers, and the client loss and the new hire while they are on. */
+export const whatIfOf = (model: CompanyModel): CompanyWhatIf =>
+  (model.clientLoss?.active || model.hire?.active
+    ? { ...model.levers, ...(model.clientLoss?.active ? { clientLoss: model.clientLoss } : {}), ...(model.hire?.active ? { hire: model.hire } : {}) }
+    : model.levers);
+
+/** The part of the delivery groups' billed hours that a client loss leaves, 0-1. */
+const keptHours = (model: CompanyModel, ctx: CompanyContext, l: CompanyWhatIf) =>
+  (l.clientLoss ? hoursKept(l.clientLoss, ctx.year, fin(model.hours.holidayDays)) : 1);
+
+/** The groups with the levers applied (the "what if"), clamped to valid ranges. `kept`: a client loss, on the delivery groups. */
+function leveredGroup(g: CompanyGroup, l: CompanyLevers, kept = 1): CompanyGroup {
   return {
     ...g,
-    avgGross: Math.max(0, fin(g.avgGross) * (1 + fin(l.salaryPct) / 100)),
+    // On commission the fixed salary only waits, so the salary lever leaves it.
+    avgGross: Math.max(0, fin(g.avgGross) * (onCommission(g) ? 1 : 1 + fin(l.salaryPct) / 100)),
     hourlyRate: Math.max(0, fin(g.hourlyRate) * (1 + fin(l.ratePct) / 100)),
     realizationPct: clamp(fin(g.realizationPct) + fin(l.realizationPp), 0, 100),
     billablePct: g.kind === 'delivery'
-      ? clamp(fin(g.billablePct) + fin(l.utilizationPp), 0, 100)
+      ? clamp(fin(g.billablePct) + fin(l.utilizationPp), 0, 100) * kept
       : clamp(g.billablePct, 0, 100),
   };
 }
 
-/** The whole model with the given levers (default: the model's own levers). */
-export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: CompanyLevers = model.levers): CompanyResult {
+/** The new hire's group row: its people as FTE over the year, and the mean share they bill while they are employed. Null: no hire. */
+function hireRow(model: CompanyModel, ctx: CompanyContext, l: CompanyWhatIf) {
+  const use = hireInUse(l.hire, model.groups, ctx.year);
+  if (!use) return null;
+  const part = hirePartOfYear(use.hire);
+  const billed = sum(hireHours(use.hire, l.clientLoss, ctx.year, fin(model.hours.holidayDays)), (h) => h) / part;
+  return { raw: { ...use.group, id: HIRE_GROUP_ID, count: use.hire.count * part }, billed, once: use.hire.onceEach * use.hire.count };
+}
+
+/** The whole model with the given levers, client loss and new hire (default: the model as it is now). */
+export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: CompanyWhatIf = whatIfOf(model)): CompanyResult {
+  const kept = keptHours(model, ctx, levers);
   const hours = companyHours(model, ctx.year, ctx.hoursPerDay);
   const A = hours.available;
 
-  const groups: GroupResult[] = model.groups.map((raw) => {
-    const g = leveredGroup(raw, levers);
+  const hire = hireRow(model, ctx, levers);
+  const groups: GroupResult[] = [...model.groups, ...(hire ? [hire.raw] : [])].map((raw) => {
+    const g = leveredGroup(raw, levers, raw === hire?.raw ? hire.billed : kept);
     const count = Math.max(0, fin(g.count));
     const billableHours = A * g.billablePct / 100;
-    const costPerFte = personCost(g.avgGross, ctx);
     const revenuePerFte = billableHours * g.hourlyRate * g.realizationPct / 100;
-    return { ...g, count, billableHours, costPerFte, revenuePerFte, cost: costPerFte * count, revenue: revenuePerFte * count };
+    const costParts = onCommission(g) ? commissionCostParts(g, revenuePerFte, ctx) : null;
+    const costPerFte = costParts ? costParts.total : personCost(g.avgGross, ctx);
+    return {
+      ...g, count, billableHours, costPerFte, revenuePerFte, cost: costPerFte * count, revenue: revenuePerFte * count,
+      ...(costParts ? { avgGross: costParts.gross, costParts } : {}),
+    };
   });
   const delivery = groups.filter((g) => g.kind === 'delivery');
 
   const leaveCount = Math.max(0, fin(model.leave?.count ?? 0));
   const fullPay = model.leave?.fullPay ?? true;
-  const leaveGroup = groups.find((g) => g.id === model.selfGroupId) ?? delivery[0];
+  const leaveGroup = leaveGroupOf(groups, model.selfGroupId);
   const leaveGross = leaveGroup?.avgGross ?? 0;
   const refundPerFte = fullPay ? Math.min(leaveGross, leaveRefundCap(ctx.year)) : 0;
   const holidayRefundPerFte = leaveHolidayRefund(refundPerFte);
-  const leaveCostPerFte = fullPay ? Math.max(0, personCost(leaveGross, ctx) - refundPerFte - holidayRefundPerFte) : 0;
+  const leaveCostPerFte = fullPay ? Math.max(0, (leaveGroup?.costParts?.total ?? personCost(leaveGross, ctx)) - refundPerFte - holidayRefundPerFte) : 0;
   const leave: LeaveResult = {
     count: leaveCount, gross: leaveGross, refundPerFte, holidayRefundPerFte, costPerFte: leaveCostPerFte, cost: leaveCostPerFte * leaveCount,
   };
@@ -387,7 +493,8 @@ export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: Co
   // Salary paid by the company: on leave with full pay it pays the salary, and NAV refunds part of it.
   const salaryTotal = sum(groups, (g) => g.avgGross * g.count) + (fullPay ? leaveGross * leaveCount : 0);
 
-  const lines: CostLineResult[] = model.costs.map((c) => {
+  const once: CompanyCostLine[] = hire && hire.once > 0 ? [{ id: HIRE_COST_ID, label: '', amount: hire.once, per: 'company' }] : [];
+  const lines: CostLineResult[] = [...model.costs, ...once].map((c) => {
     const amount = fin(c.amount);
     const total = c.per === 'company' ? amount : c.per === 'head' ? amount * heads : salaryTotal * amount / 100;
     return { ...c, amount, total };
@@ -420,10 +527,10 @@ export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: Co
     ...selfRaw,
     billablePct: model.self?.billablePct ?? selfRaw.billablePct,
     hourlyRate: model.self?.hourlyRate ?? selfRaw.hourlyRate,
-  }, levers) : undefined;
+  }, levers, kept) : undefined;
   // Your salary always comes from the salary page; the salary lever moves the groups only.
   const gross = Math.max(0, fin(ctx.ownGross));
-  const ownCost = personCost(gross, ctx);
+  const ownCost = personCost(gross, ctx, ctx.ownOtpLeftOut);
   const share = div(pool, deliveryFte);
   const override = ctx.selfBillableHoursOverride;
   const youHours = override != null && override > 0 ? override : (you ? A * you.billablePct / 100 : 0);
@@ -538,7 +645,7 @@ export function youEconomics(
   const g0 = Math.max(0, fin(gross));
   const revenue = r.you.billableHours * r.you.listRate * r.you.realizationPct / 100;
   const share = r.you.share;
-  const ownCost = personCost(g0, ctx);
+  const ownCost = personCost(g0, ctx, ctx.ownOtpLeftOut);
   const keep = revenue - ownCost - share;
 
   // The default target is the consulting margin before bonus. Resale and depreciation are not in your
@@ -553,14 +660,14 @@ export function youEconomics(
     ? Math.max(0, companyPreBonusMarginPct)
     : clamp(stored, TARGET_MARGIN_RANGE.min, TARGET_MARGIN_RANGE.max);
 
-  const at = (target: number) => solveGross((g) => revenue * (1 - target / 100) - share - personCost(g, ctx));
+  const at = (target: number) => solveGross((g) => revenue * (1 - target / 100) - share - personCost(g, ctx, ctx.ownOtpLeftOut));
   const fairGross = solved ? solved.fairGross : revenue > 0 ? at(targetMarginPct) : null;
   const ceilingGross = solved ? solved.ceilingGross : revenue > 0 ? at(0) : null;
 
   const delivery = r.groups.filter((g) => g.kind === 'delivery');
   const companySalarySharePct = div(sum(delivery, (g) => g.avgGross * g.count), sum(delivery, (g) => g.revenue)) * 100;
 
-  const raiseCost = personCost(g0 + RAISE_STEP, ctx) - ownCost;
+  const raiseCost = personCost(g0 + RAISE_STEP, ctx, ctx.ownOtpLeftOut) - ownCost;
   const holidayPct = model.bonus.includesHolidayPay ? Math.max(0, fin(ctx.costConfig.feriepengesatsPct)) : 0;
   const bonusDrop = r.preBonus > 0
     ? Math.min(r.bonus, raiseCost * clamp(model.bonus.poolPct, 0, BONUS_POOL_MAX_PCT) / 100
@@ -619,29 +726,88 @@ export function hourWaterfall(r: CompanyResult): HourWaterfall {
   };
 }
 
+export interface BreakEven {
+  /** The delivery groups' mean billable share from which there is a profit; null when the profit has a maximum only. */
+  utilizationPct: number | null;
+  /** The utilization shift (lever) that gives it. */
+  shiftPp: number | null;
+  /** The mean billable share where the profit ends again, on commission that costs more than the hour brings in. */
+  maxUtilizationPct?: number;
+  /** There is a profit in another range too; this one holds the current utilization, or is the nearest to it. */
+  severalRanges?: true;
+}
+
+/** A result this close to 0 kr is 0: rounding noise is not a loss, and no work is not a profit. */
+const ZERO_KR = 0.005;
+
 /**
  * The delivery groups' mean billable share at which EBIT is 0, on top of the
  * current levers. Fixed pay makes the result before bonus rise with utilization,
  * and EBIT has its sign (bonus is a share of a positive result only), so a
- * bisection over the utilization shift finds it. Null when there is no delivery
+ * bisection over the utilization shift finds it. With a client loss on, the share
+ * is the mean with the lost hours taken out, as in the results. Null when there is no delivery
  * group or the company loses money even at 100 %.
+ *
+ * A commission that costs more than the hour brings in makes the result fall
+ * with utilization, so with a commission group the search steps through the
+ * shifts for the ranges with a profit. A range can have a minimum, a maximum or
+ * both. With more than one range it gives the one the company is in now, or the
+ * nearest one. Null when there is no profit at any utilization.
  */
 export function breakEvenUtilization(
   model: CompanyModel,
   ctx: CompanyContext,
-  levers: CompanyLevers = model.levers,
-): { utilizationPct: number; shiftPp: number } | null {
+  levers: CompanyWhatIf = whatIfOf(model),
+): BreakEven | null {
   const at = (shift: number) => calcCompany(model, ctx, { ...levers, utilizationPp: shift });
+  /** Between a loss and no loss: the edge on the side with no loss. */
+  const edge = (loss: number, ok: number) => {
+    for (let i = 0; i < 60; i++) {
+      const mid = (loss + ok) / 2;
+      if (at(mid).preBonus < 0) loss = mid; else ok = mid;
+    }
+    return ok;
+  };
+  const min = (shiftPp: number) => ({ utilizationPct: at(shiftPp).meanUtilizationPct, shiftPp });
   if (at(0).deliveryFte <= 0) return null;
-  let lo = -100;
-  let hi = 100;
-  if (at(hi).preBonus < 0) return null;
-  if (at(lo).preBonus >= 0) return { utilizationPct: at(lo).meanUtilizationPct, shiftPp: lo };
-  for (let i = 0; i < 60; i++) {
-    const mid = (lo + hi) / 2;
-    if (at(mid).preBonus < 0) lo = mid; else hi = mid;
+  if (!model.groups.some(onCommission)) {
+    if (at(100).preBonus < 0) return null;
+    return min(at(-100).preBonus >= 0 ? -100 : edge(-100, 100));
   }
-  return { utilizationPct: at(hi).meanUtilizationPct, shiftPp: hi };
+
+  const now = clamp(levers.utilizationPp, -100, 100);
+  const steps = [...new Set([...Array.from({ length: 201 }, (_, i) => i - 100), now])].sort((a, b) => a - b)
+    .map((shift) => ({ shift, result: at(shift).preBonus }));
+  if (steps.every((s) => s.result >= -ZERO_KR)) return min(-100);
+  // The ranges with no loss, as step numbers; one that only touches 0 has no profit.
+  const ranges: { from: number; to: number; profit: boolean }[] = [];
+  steps.forEach(({ result }, i) => {
+    if (result < -ZERO_KR) return;
+    const last = ranges.at(-1);
+    const range = last?.to === i - 1 ? last : { from: i, to: i, profit: false };
+    if (range !== last) ranges.push(range);
+    range.to = i;
+    range.profit ||= result > ZERO_KR;
+  });
+  const profits = ranges.filter((r) => r.profit);
+  if (profits.length === 0) return null;
+  const limits = ({ from, to }: { from: number; to: number }): BreakEven => ({
+    ...(from === 0 ? { utilizationPct: null, shiftPp: null } : min(edge(steps[from - 1].shift, steps[from].shift))),
+    ...(to < steps.length - 1 ? { maxUtilizationPct: at(edge(steps[to + 1].shift, steps[to].shift)).meanUtilizationPct } : {}),
+  });
+  if (profits.length === 1) return limits(profits[0]);
+  // The distance is in the mean billable share, which is what is shown: a group at 100 % makes it move slower than the lever.
+  const mean = at(now).meanUtilizationPct;
+  const away = (b: BreakEven) => Math.max((b.utilizationPct ?? -Infinity) - mean, mean - (b.maxUtilizationPct ?? Infinity), 0);
+  const nearest = profits.map(limits).reduce((best, b) => (away(b) < away(best) ? b : best));
+  return { ...nearest, severalRanges: true };
+}
+
+/** The break-even of one group by itself: what it invoices against its own pay and employer costs. */
+export function groupBreakEven(model: CompanyModel, ctx: CompanyContext, groupId: string): BreakEven | null {
+  return breakEvenUtilization({
+    ...model, groups: model.groups.filter((g) => g.id === groupId).map((g) => ({ ...g, count: 1 })), costs: [], leave: undefined, resale: undefined, depreciation: undefined, hire: undefined,
+  }, ctx);
 }
 
 export interface CurvePoint {
@@ -656,16 +822,48 @@ export interface CurvePoint {
  * at that shift (groups clamp at 0 and 100 %), so the points, the "now" dot and
  * the break-even line use one measure. The utilization lever does not change
  * other levers' effect on the mean, so "now" and the baseline share each x.
+ *
+ * A client loss takes a part of every share, so the curve then ends where all
+ * groups bill 100 % of what is left, and each x gets its own shift for "now" and
+ * for the baseline. So does a new hire, who is in the mean of "now" only.
  */
 export function utilizationCurve(model: CompanyModel, ctx: CompanyContext, from = 50, to = 95): CurvePoint[] {
   const base = calcCompany(model, ctx, NEUTRAL_LEVERS).meanUtilizationPct;
   const points: CurvePoint[] = [];
+  const now = whatIfOf(model);
+  const kept = keptHours(model, ctx, now);
+  // With next to nothing left there is no curve to draw, so it then shows the levers alone.
+  const hire = hireRow(model, ctx, now);
+  if ((kept < 1 || hire) && kept > 0.02 && base > 0) {
+    const delivery = model.groups.filter((g) => g.kind === 'delivery');
+    const mean = (shift: number) => div(sum(delivery, (g) => clamp(fin(g.billablePct) + shift, 0, 100) * fin(g.count)), sum(delivery, (g) => fin(g.count)));
+    const solve = (f: (shift: number) => number) => (target: number) => {
+      let lo = -100;
+      let hi = 100;
+      for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (f(mid) < target) lo = mid; else hi = mid; }
+      return hi;
+    };
+    const shiftFor = solve(mean);
+    // Without a hire the mean of "now" is the baseline's times what the loss leaves.
+    const fte = sum(delivery, (g) => fin(g.count));
+    const meanNow = (shift: number) => (hire
+      ? div(mean(shift) * kept * fte + clamp(fin(hire.raw.billablePct) + shift, 0, 100) * hire.billed * hire.raw.count, fte + hire.raw.count)
+      : mean(shift) * kept);
+    const shiftNow = hire ? solve(meanNow) : (target: number) => shiftFor(target / kept);
+    const top = Math.min(to, hire ? meanNow(100) : 100 * kept);
+    const start = top > from + 10 ? from : top / 2;
+    for (let x = start; ; x = Math.min(top, x + 1)) {
+      const r = calcCompany(model, ctx, { ...now, utilizationPp: shiftNow(x) });
+      points.push({ utilizationPct: x, ebit: r.ebit, baselineEbit: calcCompany(model, ctx, { ...NEUTRAL_LEVERS, utilizationPp: shiftFor(x) }).ebit });
+      if (x >= top) return points;
+    }
+  }
   for (let u = from; u <= to; u++) {
     const shift = u - base;
-    const now = calcCompany(model, ctx, { ...model.levers, utilizationPp: shift });
+    const r = calcCompany(model, ctx, { ...model.levers, utilizationPp: shift });
     points.push({
-      utilizationPct: now.meanUtilizationPct,
-      ebit: now.ebit,
+      utilizationPct: r.meanUtilizationPct,
+      ebit: r.ebit,
       baselineEbit: calcCompany(model, ctx, { ...NEUTRAL_LEVERS, utilizationPp: shift }).ebit,
     });
   }
@@ -674,7 +872,8 @@ export function utilizationCurve(model: CompanyModel, ctx: CompanyContext, from 
 
 /**
  * "Lagre som utgangspunkt": write the levers into the groups and set them to 0.
- * The levers only ever move the groups, so the results do not change.
+ * The levers only ever move the groups, so the results do not change. A client
+ * loss and a new hire are not part of the levers: they stay beside the groups, on or off as they were.
  */
 export function applyLevers(model: CompanyModel): CompanyModel {
   const l = model.levers;
@@ -752,6 +951,20 @@ function uniqueId(v: unknown, prefix: string, i: number, seen: Set<string>): str
 }
 
 /**
+ * A group's pay-type fields, each kept only when it was given, so older saves
+ * keep their shape. Commission without a readable % is dropped: the group then
+ * has its fixed pay, not free labour.
+ */
+function sanitizeGroupPay(g: Record<string, unknown>): Pick<CompanyGroup, 'payType' | 'commissionPct' | 'commissionCovers'> {
+  const pct = coerceNumber(g.commissionPct);
+  return {
+    ...(g.payType === 'fixed' || (g.payType === 'commission' && pct !== undefined) ? { payType: g.payType } : {}),
+    ...(pct !== undefined ? { commissionPct: clamp(pct, 0, 100) } : {}),
+    ...(g.commissionCovers === 'pay' || g.commissionCovers === 'all' ? { commissionCovers: g.commissionCovers } : {}),
+  };
+}
+
+/**
  * Repair a stored or imported company model into a valid one. A non-object
  * gives the default model; a missing part gives that part's default; every
  * number is finite and in range.
@@ -762,7 +975,7 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
 
   const groupIds = new Set<string>();
   const groups: CompanyGroup[] = Array.isArray(v.groups)
-    ? v.groups.filter(isObj).map((g, i) => ({
+    ? v.groups.filter(isObj).map((g, i): CompanyGroup => ({
       id: uniqueId(g.id, 'group', i, groupIds),
       name: str(g.name, ''),
       kind: g.kind === 'support' ? 'support' : 'delivery',
@@ -771,6 +984,7 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
       billablePct: num(g.billablePct, 0, 0, 100),
       hourlyRate: num(g.hourlyRate, 0, 0),
       realizationPct: num(g.realizationPct, 100, 0, 100),
+      ...sanitizeGroupPay(g),
     }))
     : structuredClone(d.groups);
 
@@ -809,6 +1023,9 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
   const lv = isObj(v.leave) ? v.leave : null;
   const rs = isObj(v.resale) ? v.resale : null;
   const st = isObj(v.salaryTarget) ? v.salaryTarget : null;
+  const clientLoss = sanitizeClientLoss(v.clientLoss);
+  const hire = sanitizeHire(v.hire);
+  const cash = sanitizeCashFields(v.cash);
   const optional = (key: 'depreciation' | 'financeNet' | 'payoutPct', hi = COMPANY_KR_MAX) => {
     const n = coerceNumber(v[key]);
     return n === undefined ? {} : { [key]: clamp(n, 0, hi) };
@@ -845,7 +1062,8 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
       ? null
       : (() => { const n = coerceNumber(v.targetMarginPct); return n === undefined ? null : clamp(n, TARGET_MARGIN_RANGE.min, TARGET_MARGIN_RANGE.max); })(),
     ...(Object.keys(self).length ? { self } : {}),
-    ...(quick ? { quick } : {}),
+    // The quick setup builds fixed pay only, so commission is always a hand edit: a rebuild must ask first.
+    ...(quick ? { quick: groups.some(onCommission) ? { ...quick, edited: true } : quick } : {}),
     ...(isObj(v.market) && isStyrkCode(v.market.styrk) ? { market: { styrk: v.market.styrk } } : {}),
     ...(accounts ? { accounts } : {}),
     ...(lv ? { leave: { count: num(lv.count, 0, 0, 100_000), fullPay: typeof lv.fullPay === 'boolean' ? lv.fullPay : true } } : {}),
@@ -861,5 +1079,8 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
         ...(market.length ? { market } : {}),
       },
     } : {}),
+    ...(clientLoss ? { clientLoss } : {}),
+    ...(hire ? { hire } : {}),
+    ...(cash ? { cash } : {}),
   };
 }

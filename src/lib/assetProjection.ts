@@ -10,10 +10,11 @@ import {
   type BucketAmounts,
   type BucketProjectionPoint,
   type BucketRates,
+  type LoanType,
 } from './calculations';
 import { calcDebtBalanceByYear } from './debt';
 import { withTotalBand, BAND_DELTA_PP } from './scenarioBands';
-import type { Region } from './norwegianTax';
+import type { Region, SpouseWealth } from './norwegianTax';
 
 export interface AssetProjectionInput {
   /** Start of each bucket: net investments, net crypto, cash (savings, BSU, buffer), home equity. */
@@ -22,7 +23,7 @@ export interface AssetProjectionInput {
   homeValue: number;
   /** The mortgage the projection amortises (the user's share), its rate and
    *  term, and the plan's paydown on top of the annuity (`mortgagePlanPaydown`). */
-  mortgage: { balance: number; ratePct: number; termYears: number; extraMonthly?: number };
+  mortgage: { balance: number; ratePct: number; termYears: number; extraMonthly?: number; loanType?: LoanType };
   /** Saving a year, added to stocks. */
   annualSavings: number;
   rates: BucketRates;
@@ -32,6 +33,10 @@ export interface AssetProjectionInput {
   region: Region;
   /** The user's share of the home (wealth tax). */
   ownShare: number;
+  /** A spouse taxed together with the user (`spouseWealthOf`). Unset: single. */
+  spouse?: SpouseWealth;
+  /** Pension accounts abroad in the wealth tax per year. */
+  foreignWealthByYear?: number[];
   years: number;
 }
 
@@ -45,9 +50,9 @@ export function assetGrowthProjection(i: AssetProjectionInput): AssetProjection 
   const { mortgage: m, years } = i;
   // Projected on the user's share: amortization is linear in the principal, so
   // scaling the inputs is exact.
-  const houseByYear = calcHouseEquityByYear(i.homeValue, m.balance, i.rates.house, m.ratePct, m.termYears, years, m.extraMonthly);
+  const houseByYear = calcHouseEquityByYear(i.homeValue, m.balance, i.rates.house, m.ratePct, m.termYears, years, m.extraMonthly, m.loanType);
   const debtByYear = calcDebtBalanceByYear(i.debts, years, i.monthKey);
-  const mortgageByYear = calcMortgageBalanceByYear(m.balance, m.ratePct, m.termYears, years, m.extraMonthly);
+  const mortgageByYear = calcMortgageBalanceByYear(m.balance, m.ratePct, m.termYears, years, m.extraMonthly, m.loanType);
   const run = (r: BucketRates) => calcNetWorthProjectionByBucket(
     i.start,
     i.annualSavings,
@@ -56,7 +61,7 @@ export function assetGrowthProjection(i: AssetProjectionInput): AssetProjection 
     houseByYear,
     debtByYear,
     // Wealth tax on the figures of the start month's year.
-    { mortgageByYear, region: i.region, ownShare: i.ownShare, year: Number(i.monthKey.slice(0, 4)) },
+    { mortgageByYear, region: i.region, ownShare: i.ownShare, spouse: i.spouse, foreignWealthByYear: i.foreignWealthByYear, year: Number(i.monthKey.slice(0, 4)) },
   );
   // A bear/bull band around the total (the Forecast's ±3 pp spread, rerun
   // through this chart's own model per leg).

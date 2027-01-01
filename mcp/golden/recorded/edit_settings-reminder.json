@@ -1,0 +1,62 @@
+{
+  "id": "edit_settings-reminder",
+  "tool": "edit_settings",
+  "args": {
+    "action": "set_reminder",
+    "reminder": {
+      "id": "skatteetaten",
+      "when": "everyDays",
+      "time": "08:30",
+      "snoozedUntil": "2026-12-15"
+    }
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "reminders.items.skatteetaten.when",
+        "before": "monthDay",
+        "after": "everyDays"
+      },
+      {
+        "field": "reminders.items.skatteetaten.n",
+        "before": 10,
+        "after": 30
+      },
+      {
+        "field": "reminders.items.skatteetaten.time",
+        "before": "09:00",
+        "after": "08:30"
+      },
+      {
+        "field": "reminders.snoozedUntil.skatteetaten",
+        "before": null,
+        "after": "2026-12-15"
+      }
+    ],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "reminders": {
+      "before": null,
+      "after": {
+        "items": {
+          "skatteetaten": {
+            "on": true,
+            "when": "everyDays",
+            "n": 30,
+            "time": "08:30",
+            "repeat": false
+          }
+        },
+        "snoozedUntil": {
+          "skatteetaten": "2026-12-15"
+        },
+        "skipped": {}
+      }
+    }
+  },
+  "savedOutside": {}
+}

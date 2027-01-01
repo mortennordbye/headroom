@@ -1,5 +1,5 @@
 /**
- * Norges Bank policy-rate client — queries the open-data SDMX REST API for the
+ * Norges Bank client: the policy rate, and exchange rates (below). Queries the open-data SDMX REST API for the
  * key policy rate (styringsrente) and returns { period, rate } points.
  *
  *   https://data.norges-bank.no/api/data/IR/B.KPRA.SD.R?format=sdmx-json
@@ -67,4 +67,80 @@ async function fetchPolicyRate(lastN = 10) {
   return parseSdmxJson(data);
 }
 
-module.exports = { fetchPolicyRate, parseSdmxJson, buildUrl };
+// ── Exchange rates ──────────────────────────────────────────────
+// Dataflow EXR, series key B.<currency>.NOK.SP (business day, spot): the
+// official rate, published about 16:00 on each business day. Several currencies
+// are joined with '+'. No authentication. Only currency codes and dates go out.
+// A code it does not know, or no longer publishes, is left out of the answer and
+// the others still come; the answer is 404 only when it has none of them.
+//   https://data.norges-bank.no/api/data/EXR/B.EUR+SEK.NOK.SP?format=sdmx-json&startPeriod=…&endPeriod=…
+
+const FX_BASE = 'https://data.norges-bank.no/api/data/EXR';
+// The longest run of days without a rate (Easter, Christmas) is well inside
+// this. An older rate belongs to a series that has ended, so it is not used.
+const RATE_MAX_AGE_DAYS = 14;
+// NOK for one unit. The lowest rate published since 1990 is 0.00035 (VND) and the
+// highest 15.5 (XDR); outside this the response is broken.
+const RATE_MIN = 0.00001;
+const RATE_MAX = 1000;
+const isIsoDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v));
+const isCurrency = (v) => typeof v === 'string' && /^[A-Z]{3}$/.test(v);
+
+function buildRatesUrl(currencies, firstDay, lastDay) {
+  if (!currencies.length || !currencies.every(isCurrency) || !isIsoDay(firstDay) || !isIsoDay(lastDay)) {
+    throw new Error('invalid exchange rate query');
+  }
+  const from = new Date(Date.parse(firstDay) - RATE_MAX_AGE_DAYS * 864e5).toISOString().slice(0, 10);
+  return `${FX_BASE}/B.${currencies.join('+')}.NOK.SP?format=sdmx-json&startPeriod=${from}&endPeriod=${lastDay}`;
+}
+
+/**
+ * Parse an EXR response into { currency, date, rate } points, `rate` in NOK for
+ * ONE unit: UNIT_MULT is the power of ten the value is quoted for (2 = per 100
+ * SEK). A series that does not clearly say currency, NOK and unit is left out.
+ */
+function parseExchangeRates(data) {
+  const structure = data?.data?.structure;
+  const series = data?.data?.dataSets?.[0]?.series;
+  const dims = structure?.dimensions?.series;
+  const attrs = structure?.attributes?.series;
+  const days = structure?.dimensions?.observation?.find?.((d) => d?.id === 'TIME_PERIOD')?.values;
+  if (!series || !Array.isArray(dims) || !Array.isArray(attrs) || !Array.isArray(days)) {
+    throw new Error('Norges Bank response missing exchange rate series');
+  }
+  const at = (defs, idxs, id) => {
+    const i = defs.findIndex((d) => d?.id === id);
+    return defs[i]?.values?.[idxs?.[i]]?.id;
+  };
+  const points = [];
+  for (const [key, s] of Object.entries(series)) {
+    const idxs = key.split(':').map(Number);
+    const currency = at(dims, idxs, 'BASE_CUR');
+    const unit = String(at(attrs, s?.attributes, 'UNIT_MULT'));
+    if (!isCurrency(currency) || at(dims, idxs, 'QUOTE_CUR') !== 'NOK' || !/^[0-6]$/.test(unit)) continue;
+    for (const [i, obs] of Object.entries(s?.observations || {})) {
+      const date = days[Number(i)]?.id;
+      const rate = Number(Array.isArray(obs) && obs[0] != null ? obs[0] : NaN) / 10 ** Number(unit);
+      if (isIsoDay(date) && rate >= RATE_MIN && rate <= RATE_MAX) points.push({ currency, date, rate });
+    }
+  }
+  return points;
+}
+
+/** The latest rate on or before `day`, or null when there is none that is recent. */
+function rateOn(points, currency, day) {
+  const oldest = Date.parse(day) - RATE_MAX_AGE_DAYS * 864e5;
+  let best = null;
+  for (const p of points) {
+    if (p.currency === currency && p.date <= day && Date.parse(p.date) >= oldest && (!best || p.date > best.date)) best = p;
+  }
+  return best ? best.rate : null;
+}
+
+/** The published NOK rates of `currencies` that days from firstDay to lastDay need. */
+async function fetchExchangeRates(currencies, firstDay, lastDay) {
+  const data = await fetchJson(buildRatesUrl(currencies, firstDay, lastDay), { headers: { Accept: 'application/json' } });
+  return parseExchangeRates(data);
+}
+
+module.exports = { fetchPolicyRate, parseSdmxJson, buildUrl, buildRatesUrl, parseExchangeRates, rateOn, fetchExchangeRates, isIsoDay };

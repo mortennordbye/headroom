@@ -43,7 +43,7 @@ export function AuthSettings() {
 
   return (
     <Card padding="lg" className="md:col-span-12">
-      <SectionLabel icon={<Lock />}>{t.auth.sectionTitle}</SectionLabel>
+      <SectionLabel as="h2" icon={<Lock />}>{t.auth.sectionTitle}</SectionLabel>
       <p className="text-[12px] mt-1 mb-4" style={{ color: 'var(--text-3)' }}>{t.auth.sectionHint}</p>
 
       {envManaged ? (
@@ -78,7 +78,7 @@ export function AuthSettings() {
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => { setError(''); setChanging(true); }} className={`${btn} text-[var(--text-1)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)]`}>{t.auth.changePassword}</button>
                 <button type="button" onClick={logout} className={`${btn} text-[var(--text-1)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)]`}>{t.auth.logout}</button>
-                <button type="button" disabled={busy} onClick={disable} className={`${btn} text-[var(--negative)] bg-[color-mix(in_srgb,var(--negative)_12%,transparent)] hover:bg-[color-mix(in_srgb,var(--negative)_20%,transparent)] disabled:opacity-50`}>{t.auth.disable}</button>
+                <button type="button" disabled={busy} onClick={disable} className={`${btn} text-[var(--negative)] bg-[color-mix(in_srgb,var(--rust)_12%,transparent)] hover:bg-[color-mix(in_srgb,var(--rust)_20%,transparent)] disabled:opacity-50`}>{t.auth.disable}</button>
               </div>
             </>
           )}

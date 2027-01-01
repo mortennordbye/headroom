@@ -15,7 +15,7 @@ interface ChartTooltipProps {
   active?: boolean;
   payload?: TooltipEntry[];
   label?: string | number;
-  /** Override how each value is rendered. Defaults to formatCurrency. Receives the raw value and the payload entry. */
+  /** Override how each value is rendered. Defaults to whole kroner. Receives the raw value and the payload entry. */
   valueFormatter?: (value: number, entry: TooltipEntry) => string;
   /** Override the header label (the x-axis category). */
   labelFormatter?: (label: string | number) => string;
@@ -31,7 +31,7 @@ interface ChartTooltipProps {
 
 /**
  * Shared Recharts tooltip — a clean card (no "name : value" colon), themed with
- * CSS tokens and currency-aware by default. Use as `content={<ChartTooltip />}`.
+ * CSS tokens and in whole kroner by default. Use as `content={<ChartTooltip />}`.
  */
 export default function ChartTooltip({
   active,
@@ -44,12 +44,13 @@ export default function ChartTooltip({
   extra,
   hideNames,
 }: ChartTooltipProps) {
-  const { formatCurrency } = useFinance();
+  const { formatCurrencyShort } = useFinance();
   // Range series (e.g. scenario bands) carry a [low, high] array value that
   // isn't a single figure to show — drop them so they don't render a NaN row.
-  const entries = payload?.filter((p) => !Array.isArray(p.value)) ?? [];
+  // A series with tooltipType="none" (a fill under a line of the same data) has no row either.
+  const entries = payload?.filter((p) => !Array.isArray(p.value) && p.type !== 'none') ?? [];
   if (!active || entries.length === 0) return null;
-  const fmt = valueFormatter ?? ((v: number) => formatCurrency(v));
+  const fmt = valueFormatter ?? ((v: number) => formatCurrencyShort(v));
 
   return (
     <div

@@ -107,6 +107,13 @@ The release then points the cask in
 (`.github/workflows/homebrew-tap.yml`). The release App must be installed on that repository. If the
 update fails, the release itself is unaffected and the workflow can be re-run by hand.
 
+If one platform's build is lost (a runner that never starts, a network timeout), the release gets
+the installers that did build, with a `SHA256SUMS.txt` that lists only those. The run ends red and
+the cask stays on the previous version. To complete the release, use "Re-run failed jobs" on that
+run: it builds the missing platform, uploads the full set with new checksums and then updates the
+cask. Do it within 7 days, while the run still has the installers from the first attempt. If every
+build is lost, nothing is attached and the same re-run fixes it.
+
 The build (without the release) also runs on any PR touching `desktop/` or `server/`, so a break
 shows up there rather than at release time.
 

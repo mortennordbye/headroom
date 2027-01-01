@@ -37,7 +37,7 @@ export function CompanyHoursCard({ company, x, weeksInYear, usesSalaryPage, onHo
 
   return (
     <Card padding="md">
-      <SectionLabel icon={<Clock />} className="mb-4">{h.title.replace('{company}', company.name || c.newCompany)}</SectionLabel>
+      <SectionLabel as="h2" icon={<Clock />} className="mb-4">{h.title.replace('{company}', company.name || c.newCompany)}</SectionLabel>
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)] gap-6 lg:gap-7">
         <div className="space-y-4 lg:pr-7 lg:border-r" style={{ borderColor: 'var(--border)' }}>
           <SliderRow label={c.hoursRate} suffix={c.hoursRateSuffix} value={hours.rate ?? 0}

@@ -89,7 +89,7 @@ export default function RemindersCard() {
 
   return (
     <Card padding="lg" className="md:col-span-12 scroll-mt-24" id="reminders">
-      <SectionLabel icon={<Bell />}>{st.title}</SectionLabel>
+      <SectionLabel as="h2" icon={<Bell />}>{st.title}</SectionLabel>
       <p className="mt-1 mb-3 text-[13px]" style={{ color: 'var(--text-3)' }}>{st.desc}</p>
       {statuses.map((s) => {
         // Show the stored setting (not the payday fallback) so the user sees what they chose.

@@ -1,5 +1,195 @@
 # Changelog
 
+## [3.77.1](https://github.com/mortennordbye/headroom/compare/v3.77.0...v3.77.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* advise saving 30 % only when the plan saves less ([#742](https://github.com/mortennordbye/headroom/issues/742)) ([1b0f5a3](https://github.com/mortennordbye/headroom/commit/1b0f5a3660cdbd228017e767b03c9e04b6c56ada))
+
+## [3.77.0](https://github.com/mortennordbye/headroom/compare/v3.76.0...v3.77.0) (2027-01-01)
+
+
+### Features
+
+* show what the month started with next to what is left ([#739](https://github.com/mortennordbye/headroom/issues/739)) ([625d5be](https://github.com/mortennordbye/headroom/commit/625d5bec71f19881cd4544b2cd851622b3e033c6))
+
+## [3.76.0](https://github.com/mortennordbye/headroom/compare/v3.75.0...v3.76.0) (2027-01-01)
+
+
+### Features
+
+* import holdings from the gain question ([#737](https://github.com/mortennordbye/headroom/issues/737)) ([434aeea](https://github.com/mortennordbye/headroom/commit/434aeeaf4b7ce8c0be6bc4096a416ce665cb26ed))
+
+## [3.75.0](https://github.com/mortennordbye/headroom/compare/v3.74.0...v3.75.0) (2027-01-01)
+
+
+### Features
+
+* say which budget numbers are examples, and replace them in one form ([#735](https://github.com/mortennordbye/headroom/issues/735)) ([e6eace9](https://github.com/mortennordbye/headroom/commit/e6eace9264a46caec3ebd4141e9e77820fb7453f))
+
+## [3.74.0](https://github.com/mortennordbye/headroom/compare/v3.73.0...v3.74.0) (2027-01-01)
+
+
+### Features
+
+* clearer figures, shorter paths and one format on every page ([#733](https://github.com/mortennordbye/headroom/issues/733)) ([bf497de](https://github.com/mortennordbye/headroom/commit/bf497de0c44577ceab9ed5971447d94181f43c33))
+
+## [3.73.0](https://github.com/mortennordbye/headroom/compare/v3.72.1...v3.73.0) (2026-12-31)
+
+
+### Features
+
+* one figure for what is left to spend this month ([#730](https://github.com/mortennordbye/headroom/issues/730)) ([93e0b85](https://github.com/mortennordbye/headroom/commit/93e0b85c8f68196f526c535871ed7b9ef742e3b8))
+
+## [3.72.1](https://github.com/mortennordbye/headroom/compare/v3.72.0...v3.72.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* readable text, visible row buttons, and phone and tablet layouts that fit ([#729](https://github.com/mortennordbye/headroom/issues/729)) ([c1531fe](https://github.com/mortennordbye/headroom/commit/c1531fe0e9408f9db02320b1a414cea5188bdd71))
+
+## [3.72.0](https://github.com/mortennordbye/headroom/compare/v3.71.0...v3.72.0) (2026-12-31)
+
+
+### Features
+
+* a new hire in the start-up period in the company model ([#727](https://github.com/mortennordbye/headroom/issues/727)) ([ad6c9b1](https://github.com/mortennordbye/headroom/commit/ad6c9b1c472b513536c856109ae5e183db19964e))
+
+## [3.71.0](https://github.com/mortennordbye/headroom/compare/v3.70.0...v3.71.0) (2026-12-31)
+
+
+### Features
+
+* better automatic categories and fewer false transfers for bank rows ([#723](https://github.com/mortennordbye/headroom/issues/723)) ([3d3200e](https://github.com/mortennordbye/headroom/commit/3d3200e05a418bb35fc9d0b812f484af586cd728))
+
+## [3.70.0](https://github.com/mortennordbye/headroom/compare/v3.69.0...v3.70.0) (2026-12-31)
+
+
+### Features
+
+* money in the bank month by month in the company model ([#722](https://github.com/mortennordbye/headroom/issues/722)) ([b4a7199](https://github.com/mortennordbye/headroom/commit/b4a71991ed96b69cb212f065661a813e26668999))
+
+## [3.69.0](https://github.com/mortennordbye/headroom/compare/v3.68.0...v3.69.0) (2026-12-31)
+
+
+### Features
+
+* scenarios and the loss of the largest client in the company model ([#719](https://github.com/mortennordbye/headroom/issues/719)) ([88ae7ad](https://github.com/mortennordbye/headroom/commit/88ae7ad0eef7140297ff4650e2465d7b90fca98f))
+
+
+### Bug Fixes
+
+* the top menu no longer runs under the month picker ([#717](https://github.com/mortennordbye/headroom/issues/717)) ([6564248](https://github.com/mortennordbye/headroom/commit/6564248a834e2fbd918bba9b5801927d491dc428))
+* use the chart's last value for the room of its label ([#720](https://github.com/mortennordbye/headroom/issues/720)) ([64f7ff3](https://github.com/mortennordbye/headroom/commit/64f7ff3acdfe81a994b25000e1e482631744ce8c))
+
+## [3.68.0](https://github.com/mortennordbye/headroom/compare/v3.67.0...v3.68.0) (2026-12-31)
+
+
+### Features
+
+* mark history months without debt, and fill them in ([#716](https://github.com/mortennordbye/headroom/issues/716)) ([4ad361c](https://github.com/mortennordbye/headroom/commit/4ad361cece9b5148ed6ad9bdeac9d718921d2456))
+
+
+### Bug Fixes
+
+* give the focus back when a dialog closes, and ask about the saving when one is deleted ([#715](https://github.com/mortennordbye/headroom/issues/715)) ([884abc1](https://github.com/mortennordbye/headroom/commit/884abc127e070d381c67503a512eb366d752ebf3))
+
+## [3.67.0](https://github.com/mortennordbye/headroom/compare/v3.66.0...v3.67.0) (2026-12-31)
+
+
+### Features
+
+* commission pay per group in the company model ([#712](https://github.com/mortennordbye/headroom/issues/712)) ([bb6ef92](https://github.com/mortennordbye/headroom/commit/bb6ef927a2a55314e262d4616e39317593d2c4d6))
+
+## [3.66.0](https://github.com/mortennordbye/headroom/compare/v3.65.0...v3.66.0) (2026-12-31)
+
+
+### Features
+
+* tax rules for living in, letting and selling a second home ([#709](https://github.com/mortennordbye/headroom/issues/709)) ([b1f6f1e](https://github.com/mortennordbye/headroom/commit/b1f6f1e14c255b274edbeb7d8d4e9189eb9f419d))
+
+## [3.65.0](https://github.com/mortennordbye/headroom/compare/v3.64.0...v3.65.0) (2026-12-31)
+
+
+### Features
+
+* serial loans, past rates and interest per calendar year ([#706](https://github.com/mortennordbye/headroom/issues/706)) ([e276705](https://github.com/mortennordbye/headroom/commit/e2767055eb70670586058c6db64a7c8a11c9d417))
+
+## [3.64.0](https://github.com/mortennordbye/headroom/compare/v3.63.1...v3.64.0) (2026-12-31)
+
+
+### Features
+
+* commission, billed hours and pay per job ([#701](https://github.com/mortennordbye/headroom/issues/701)) ([8d39db9](https://github.com/mortennordbye/headroom/commit/8d39db9afd0867d65fec955273d8534ebe253df3))
+* fill in the account on older bank rows, and undo per field ([#705](https://github.com/mortennordbye/headroom/issues/705)) ([e1d45e7](https://github.com/mortennordbye/headroom/commit/e1d45e7d37175021b9d851ae3e63320717b59900))
+* pension from other countries ([#703](https://github.com/mortennordbye/headroom/issues/703)) ([566d85f](https://github.com/mortennordbye/headroom/commit/566d85f313515763c32d1bf4e6945e45507d925d))
+
+## [3.63.1](https://github.com/mortennordbye/headroom/compare/v3.63.0...v3.63.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* exact loan balance after a catch-up, and dialogs that save on live data ([#699](https://github.com/mortennordbye/headroom/issues/699)) ([ab0fd43](https://github.com/mortennordbye/headroom/commit/ab0fd43b57f8ad09f271d21efc488ce51c18f0ee))
+
+## [3.63.0](https://github.com/mortennordbye/headroom/compare/v3.62.2...v3.63.0) (2026-12-31)
+
+
+### Features
+
+* spouses in the wealth tax and the interest deduction ([#695](https://github.com/mortennordbye/headroom/issues/695)) ([0bc6516](https://github.com/mortennordbye/headroom/commit/0bc6516889506d40322cc07a3b570df3831dbaae))
+
+## [3.62.2](https://github.com/mortennordbye/headroom/compare/v3.62.1...v3.62.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* convert bank rows in another currency and keep equal pending payments ([#693](https://github.com/mortennordbye/headroom/issues/693)) ([17513c5](https://github.com/mortennordbye/headroom/commit/17513c572d5960c07f2c84c9588c629fe0c4cdde))
+
+## [3.62.1](https://github.com/mortennordbye/headroom/compare/v3.62.0...v3.62.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* ask loan catch-ups in one fixed order ([#690](https://github.com/mortennordbye/headroom/issues/690)) ([8d5f237](https://github.com/mortennordbye/headroom/commit/8d5f237d05b5a09845dcbba61054ddcc2a1d403c))
+
+## [3.62.0](https://github.com/mortennordbye/headroom/compare/v3.61.4...v3.62.0) (2026-12-31)
+
+
+### Features
+
+* complete a move and write it into the residence history ([#688](https://github.com/mortennordbye/headroom/issues/688)) ([b595604](https://github.com/mortennordbye/headroom/commit/b5956047eafb3e3b0143a2f26032cf048b3747ad))
+* OTP base can leave out on-call pay or use last year's pay ([#686](https://github.com/mortennordbye/headroom/issues/686)) ([f4c9786](https://github.com/mortennordbye/headroom/commit/f4c978695330df3f1c558c69d5b42cd4f075c201))
+* refund an outlay in part and settle the rest ([#689](https://github.com/mortennordbye/headroom/issues/689)) ([1e92cc4](https://github.com/mortennordbye/headroom/commit/1e92cc4a3493a19cc41a5a82adb4f25649d57900))
+
+## [3.61.4](https://github.com/mortennordbye/headroom/compare/v3.61.3...v3.61.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* keep bank rows and their marks on the right account ([#685](https://github.com/mortennordbye/headroom/issues/685)) ([60b3a09](https://github.com/mortennordbye/headroom/commit/60b3a093cdb3621d67c734d9a96f1a411c7fe70f))
+
+## [3.61.3](https://github.com/mortennordbye/headroom/compare/v3.61.2...v3.61.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** bump the security group across 1 directory with 2 updates ([#682](https://github.com/mortennordbye/headroom/issues/682)) ([a04b0a8](https://github.com/mortennordbye/headroom/commit/a04b0a8ab8df66c2bcec364532bd23a1235941f3))
+
+## [3.61.2](https://github.com/mortennordbye/headroom/compare/v3.61.1...v3.61.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** bump minimatch ([#677](https://github.com/mortennordbye/headroom/issues/677)) ([4feb7c0](https://github.com/mortennordbye/headroom/commit/4feb7c01e7b4c13cfcf9431943cbc2fc17e3d9f2))
+
+## [3.61.1](https://github.com/mortennordbye/headroom/compare/v3.61.0...v3.61.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** bump the npm-minor-patch group with 8 updates ([#671](https://github.com/mortennordbye/headroom/issues/671)) ([ec33858](https://github.com/mortennordbye/headroom/commit/ec33858174772b864193664625bfbac5c88f97ae))
+
 ## [3.61.0](https://github.com/mortennordbye/headroom/compare/v3.60.5...v3.61.0) (2026-12-29)
 
 

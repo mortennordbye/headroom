@@ -56,6 +56,7 @@ export default function BufferBuilderDialog({ recommendedMonthly, recommendedTar
       closeLabel={t.cancel}
       preventBackdropClose
       panelClassName="sm:min-w-[400px] sm:max-w-[440px] w-full"
+      error={error}
       footer={
         <div className="flex gap-2.5 pt-4 mt-1">
           <button onClick={onClose} className="flex-1 py-3 rounded-[10px] text-[14px] font-medium text-[var(--text-2)] bg-[var(--bg-elev)] hover:bg-[var(--bg-raised)] transition-colors">{t.cancel}</button>
@@ -63,7 +64,7 @@ export default function BufferBuilderDialog({ recommendedMonthly, recommendedTar
         </div>
       }
     >
-      <div className="flex items-center gap-2.5 mt-1 mb-3 text-[var(--forest)]">
+      <div className="flex items-center gap-2.5 mt-1 mb-3 text-[var(--forest-light)]">
         <PiggyBank size={18} />
         <p className="text-[12.5px] leading-snug text-[var(--text-2)]">{t.bufferBuilder.intro}</p>
       </div>
@@ -82,7 +83,6 @@ export default function BufferBuilderDialog({ recommendedMonthly, recommendedTar
             {t.bufferBuilder.removesAt.replace('{target}', formatCurrency(targetNum))}
           </p>
         </div>
-        {error && <p className="text-[12px] text-[var(--negative)] font-medium">{error}</p>}
       </div>
     </ModalShell>
   );

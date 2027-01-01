@@ -20,3 +20,23 @@ export function fitFontScale(availablePx: number, naturalPx: number, min: number
   // Rounded DOWN, so the rounding error can never leave the text a hair too wide.
   return Math.max(min, Math.floor((availablePx / naturalPx) * 1000) / 1000);
 }
+
+/**
+ * The scale that fits `availablePx`, checked against the real text: `widthAt`
+ * applies a scale and returns the width it gives. A browser that rounds each
+ * glyph to whole pixels (Linux, at 1x) does not shrink the text in step with its
+ * font size, so one calculation can leave it too wide. The last scale applied is
+ * the one returned.
+ */
+export function fitMeasured(availablePx: number, widthAt: (scale: number) => number, min: number = MIN_FIT_SCALE): number {
+  let scale = 1;
+  let width = widthAt(scale);
+  // Each step gets closer; a few are enough, also for a width that never fits.
+  for (let i = 0; i < 4; i++) {
+    const next = Math.max(min, scale * fitFontScale(availablePx, width, 0));
+    if (next >= scale) break;
+    scale = next;
+    width = widthAt(scale);
+  }
+  return scale;
+}

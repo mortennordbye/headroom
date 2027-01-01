@@ -12,13 +12,16 @@ import type {
   Pension,
   TransitionData,
 } from '../src/context/FinanceContext';
+import { historyOf } from './historyFill';
 import { computeEquityBreakdown, sumSavings } from '../src/lib/equity';
-import { readCompaniesSummary, sanitizeCompanies } from '../src/lib/companies';
+import { sanitizeCompanies } from '../src/lib/companies';
 import { dividendNetByMonth, forecastDividends } from '../src/lib/companyDividends';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../src/lib/ownership';
 import { monthlyPaydownPrincipal } from '../src/lib/automation';
 import { buildAutomationState } from '../src/lib/automationPlan';
 import { ageFromBirthDate } from '../src/lib/date';
+import { interestDeductionShare, interestSplitOf, spouseNotMarked, spouseWealthOf, taxedAsSpouses } from '../src/lib/spouse';
+import { wealthTaxFor, secondHomeHousehold } from '../src/lib/wealthTax';
 import { bufferBandFor, incomeStabilityOf, riskProfileOf } from '../src/lib/profile';
 import { goalGlidePath, incomeChangeBuffer, retirementYearOf } from '../src/lib/riskAdvice';
 import {
@@ -29,7 +32,7 @@ import {
   calcHomeownerMortgageStatus,
   calcAmortizationSchedule,
   calcBorrowingCapacity,
-  calcMonthlyPayment,
+  calcLoanPayment,
   calcTransitionNewLoan,
   typicalIncome,
 } from '../src/lib/calculations';
@@ -41,27 +44,30 @@ import { monthlyCashflow } from '../src/lib/monthlyCashflow';
 import { savingsRateStatus } from '../src/lib/savingsRate';
 import { cashflowSavingsForMonth } from '../src/lib/savingsMatch';
 import { spendByCategory, categoryMoM, budgetProgress, comparableThroughDay } from '../src/lib/categoryStats';
+import { raiseSeedPct } from '../src/lib/raiseSeed';
 import { topSpendInsight } from '../src/lib/insights';
-import { detectRecurring } from '../src/lib/recurring';
+import { budgetSuggestions } from '../src/lib/budgetSuggestions';
+import { balanceAges, growthSuggestion, trackedBalances, type BalanceAge } from '../src/lib/balanceStaleness';
+import { reminderInputs } from '../src/lib/reminderPush';
+import { DEFAULT_SETTINGS, reminderStatuses, type Wall } from '../src/lib/reminders';
 import { prepayVsInvestFor, type PrepayVsInvestSettings } from '../src/lib/prepayVsInvest';
 import { computeHistoryInsights } from '../src/lib/historyInsights';
 import { goalPace } from '../src/lib/goalPace';
 import { goalCurrentValue, goalSourceSeries } from '../src/lib/goalProgress';
-import { activeJobBreakdown, jobGrossFor } from '../src/lib/salary';
+import { activeJobBreakdown, jobExtraPay, jobGrossFor } from '../src/lib/salary';
 import { isSpend } from '../src/lib/spend';
 import { excludedTransferIds } from '../src/lib/transferRules';
-import { isOutlay, withoutOneOffs } from '../src/lib/segments';
-import { openOutlays, outlayAdjustedIncomes, outlayTotal, withPayslipIncomes } from '../src/lib/outlays';
+import { withoutOneOffs } from '../src/lib/segments';
+import { openOutlays, outlayAdjustedIncomes, outlayRefunded, outlayRemainder, outlayTotal, withoutOutlays, withPayslipIncomes } from '../src/lib/outlays';
 import { yearReview, availableReportYears, reviewMonthIncome } from '../src/lib/yearReview';
 import { osloMonthKey, lastNMonthKeys, addMonthsKey, monthsBetween, yearOf } from '../src/lib/date';
 import { effectiveRemainingMonths, paymentTermMonths, splitTermMonths, termMonthsFromYears } from '../src/lib/loanTerm';
-import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, paydownMonthsSaved } from '../src/lib/existingMortgage';
+import { currentMortgage, fullYearMortgageInterest as fullYearInterestOf, mortgageInterestByYear, paydownMonthsSaved } from '../src/lib/existingMortgage';
+import { loanYear } from '../src/lib/loanYear';
+import { priorLoanInterestOf } from '../src/lib/rateHistory';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
 import {
-  calcTaxByRegion,
   calcMarginalTaxRate,
-  calcPensionIncomeTax,
-  calcWealthTax,
   ipsMaxDeduction,
   rentefradragRatePct,
   taxYearNow,
@@ -71,16 +77,18 @@ import { taxCardYearMonths } from '../src/lib/taxCardYear';
 import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { ameldingThrough, skatteetatenSalaryFields, taxSettlementFor } from './skatteetaten';
-import { osloDay } from './holdings';
+import { osloDay, osloWall } from './holdings';
 import { holidayPayYear, type HolidayPayYear } from '../src/lib/feriepenger';
-import { budgetTax, cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../src/lib/netIncome';
+import { budgetTax, cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, projectionNetMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../src/lib/netIncome';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
 import { DEFAULT_CAPACITY_OVERRIDES } from '../src/lib/capacityOverrides';
-import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
+import { otpAnnualContribution as otpContribution, otpCountedPay, otpFixedPay, otpOnCallLeftOut, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, otpYearBase, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
 import { pensionSeriesFrom } from '../src/lib/snapshotSeries';
+import { portfolioAccount } from '../src/lib/holdings/askRoom';
 import { allocationByKind, changeSinceLastImport, holdingsFor, returnPct, sanitizeHoldings, sumHoldings, yearlyFundFee, type Holding, type HoldingsState } from '../src/lib/holdings/model';
-import { retirementIncomeInTodaysKroner } from '../src/lib/retirementIncome';
+import { retirementIncomeInTodaysKroner, retirementIncomeTax } from '../src/lib/retirementIncome';
+import { foreignPayouts, foreignTaxedWealth, readForeignPensions } from '../src/lib/foreignPension';
 import { estimateBeholdning, projectBeholdning, annualFolketrygdPension } from '../src/lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../src/lib/afp';
 import { projectForecast, forecastMortgage, DEFAULT_FORECAST_ASSUMPTIONS } from '../src/lib/forecastProjection';
@@ -88,7 +96,7 @@ import { netWorthFromSnapshot } from '../src/lib/netWorth';
 import { fixedExpensesForMonth } from '../src/lib/snapshots';
 import { paydownVsPlan } from '../src/lib/paydown';
 import { currentResidence, residenceMetrics, loanTimeline } from '../src/lib/property';
-import { summarizeScenario, calcPortfolio, portfolioExistingDebt } from '../src/lib/secondHome';
+import { summarizeScenario, calcPortfolio, calcScenarioTax, portfolioExistingDebt } from '../src/lib/secondHome';
 import {
   calcEmployerCost,
   calcBillableHours,
@@ -106,6 +114,7 @@ import {
   resolveSavingsForMonth,
   savingsContributionTotal,
   savingsForMonth,
+  savingsSplit,
   targetRateOfIncome,
   planSavingsRateSeries,
 } from '../src/lib/savingsRate';
@@ -116,10 +125,18 @@ import {
   sanitizeCompanyModel,
   youEconomics,
   NEUTRAL_LEVERS,
+  whatIfOf,
+  type CompanyWhatIf,
   type CompanyContext,
   type CompanyLevers,
   type CompanyModel,
 } from '../src/lib/companyCost';
+import { cashDueDates, cashFieldsOf, companyCash, openingOfOtherYear, VAT_COST_SHARE_PCT } from '../src/lib/companyCash';
+import { CASH_KEYS } from '../src/lib/companyCashFields';
+import { DEFAULT_CLIENT_LOSS } from '../src/lib/companyClientLoss';
+import { hireInUse, hireProblem } from '../src/lib/companyHire';
+import { companyHireResult } from '../src/lib/companyHireResult';
+import { activeScenario, companyScenarios, type CompanyScenarioKey } from '../src/lib/companyScenarios';
 import { companyRanges, rangesUnavailable } from '../src/lib/companyRanges';
 import { companyFlow, guessGuide, payComparison, revenueEquation } from '../src/lib/companyFlow';
 import { accountsStatus } from '../src/lib/companyCalibrate';
@@ -129,9 +146,12 @@ import {
   deleteCompanyGroup,
   upsertCompanyCostLine,
   deleteCompanyCostLine,
+  setCompanyHire,
   updateCompanySettings,
   type CompanyGroupFields,
   type CompanyCostLineFields,
+  type CompanyHireFields,
+  type CompanySettingsFields,
   historyMonthSummary,
   DEFAULT_NOK_TO_USD,
 } from './mutations';
@@ -168,7 +188,7 @@ export function grossAnnualIncome(blob: ExportPayload, monthKey: string): number
     blob.region ?? 'no',
     customTaxRate(blob),
     blob.pension?.ipsAnnualContribution ?? 0,
-    annualMortgageInterest(blob),
+    fullYearMortgageInterest(blob),
     bsuCredit(blob),
     yearOf(monthKey),
   );
@@ -180,15 +200,39 @@ export function grossAnnualIncome(blob: ExportPayload, monthKey: string): number
  * term an old blob lacks, as the app's load merges them in.
  */
 export function mortgageOwed(blob: ExportPayload, monthKey = osloMonthKey()) {
-  const h = blob.homeowner;
-  const homeowner = { ...h, rente: h?.rente ?? 5.5, nedbetalingstid: h?.nedbetalingstid ?? 25 };
-  return currentMortgage(blob.housingMode, blob.assets, homeowner, blob.transition, monthKey);
+  return currentMortgage(blob.housingMode, blob.assets, homeownerOf(blob), blob.transition, monthKey, blob.balanceSnapshots);
+}
+const homeownerOf = ({ homeowner: h }: ExportPayload) => ({ ...h, rente: h?.rente ?? 5.5, nedbetalingstid: h?.nedbetalingstid ?? 25 });
+
+/** The mortgage interest deducted in a calendar year. Mirrors FinanceContext `mortgageInterestFor`. */
+const mortgageInterestFor = (blob: ExportPayload) => mortgageInterestByYear({
+  housingMode: blob.housingMode, assets: blob.assets, homeowner: homeownerOf(blob), transition: blob.transition,
+  snapshots: blob.balanceSnapshots, profile: blob.profile, region: blob.region,
+}, osloMonthKey());
+
+/** The same for a normal year, for a projection. Mirrors FinanceContext `fullYearMortgageInterest`. */
+const fullYearMortgageInterest = (blob: ExportPayload) => fullYearInterestOf(mortgageOwed(blob), interestSplit(blob));
+
+/** The spouses' interest split (null = none). Mirrors FinanceContext `interestSplit`. */
+const interestSplit = (blob: ExportPayload, monthKey = osloMonthKey()) =>
+  interestSplitOf(blob.profile, blob.region ?? 'no', blob.assets, monthKey);
+
+/** For the result of a write: a chosen interest part that is not used. */
+export function interestShareWarning(blob: ExportPayload, monthKey = osloMonthKey()): string | undefined {
+  if (!taxedAsSpouses(blob.profile, blob.region ?? 'no') || blob.profile?.interestSharePct === undefined) return undefined;
+  return spouseNotMarked(blob.assets, monthKey)
+    ? 'interestSharePct is saved but not used: others share the loan and no co-owner is marked as the spouse. Until one is (edit_mortgage action set_co_owners, spouse true; a spouse who is not a co-owner is added with 0 %), the user deducts the interest on their own loan share.'
+    : undefined;
 }
 
-/** Year-one mortgage interest on the loan owed today. Mirrors FinanceContext `annualMortgageInterest`. */
-export function annualMortgageInterest(blob: ExportPayload): number {
-  return yearOneMortgageInterest(mortgageOwed(blob));
-}
+/** The spouse in the wealth tax (undefined = single). Mirrors FinanceContext `spouseWealth`. */
+export const spouseWealth = (blob: ExportPayload) => spouseWealthOf(blob.profile, blob.region ?? 'no');
+
+/** The user's part of the whole loan's tax deduction, plus the one on the loan
+ *  before a move this year (their own part already). Mirrors BoligPage. */
+const userTaxDeduction = (blob: ExportPayload, wholeLoan: number, monthKey: string) =>
+  wholeLoan * interestDeductionShare(blob.profile, blob.region ?? 'no', blob.assets, monthKey)
+  + (mortgageOwed(blob, monthKey).priorLoanInterest ?? 0) * rentefradragRatePct() / 100;
 
 /** BSU tax credit for the year. Mirrors the credit inside FinanceContext `derivedNetMonthlyFor`. */
 function bsuCredit(blob: ExportPayload): number {
@@ -203,13 +247,14 @@ function bsuCredit(blob: ExportPayload): number {
 /** The flat rate for region 'generic'. Mirrors DEFAULT_TAX_RATES.customTaxRatePct. */
 const customTaxRate = (blob: ExportPayload): number => blob.customTaxRatePct ?? 30;
 
-/** Income tax on a gross annual for a tax year, with every deduction the budget applies (`budgetTax`). */
-export function taxFor(blob: ExportPayload, grossAnnual: number, year: number) {
+/** Income tax on a gross annual for a tax year, with every deduction the budget applies
+ *  (`budgetTax`): that year's mortgage interest, or a normal year's for a projection. */
+export function taxFor(blob: ExportPayload, grossAnnual: number, year: number, normalYear = false) {
   return budgetTax({
     region: blob.region ?? 'no',
     customTaxRatePct: customTaxRate(blob),
     ipsAnnualContribution: blob.pension?.ipsAnnualContribution ?? 0,
-    annualMortgageInterest: annualMortgageInterest(blob),
+    annualMortgageInterest: normalYear ? fullYearMortgageInterest(blob) : mortgageInterestFor(blob),
     bsuCredit: bsuCredit(blob),
   }, grossAnnual, year);
 }
@@ -228,7 +273,7 @@ function cardMonthsFor(blob: ExportPayload, year: number) {
 export function holidayPay(blob: ExportPayload, year: number): HolidayPayYear | null {
   if ((blob.region ?? 'no') !== 'no') return null;
   const sats = blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT;
-  return holidayPayYear(year, jobGrossFor(blob.salaries ?? [], blob.jobs ?? []), sats);
+  return holidayPayYear(year, jobGrossFor(blob.salaries ?? [], blob.jobs ?? []), sats, jobExtraPay(blob.salaries ?? [], blob.jobs ?? [], blob.bonuses ?? [], blob.overtime ?? []));
 }
 
 /** Holiday pay above salary for an income year. Mirrors FinanceContext `holidaySurplusFor`. */
@@ -250,7 +295,7 @@ function netIncomeInputOf(blob: ExportPayload): NetIncomeInput {
     region: blob.region ?? 'no',
     customTaxRatePct: customTaxRate(blob),
     ipsAnnualContribution: blob.pension?.ipsAnnualContribution ?? 0,
-    annualMortgageInterest: annualMortgageInterest(blob),
+    annualMortgageInterest: mortgageInterestFor(blob),
     bsuCredit: bsuCredit(blob),
     bonuses: blob.bonuses ?? [],
     overtime: blob.overtime ?? [],
@@ -259,6 +304,10 @@ function netIncomeInputOf(blob: ExportPayload): NetIncomeInput {
     dividends: dividendNetByMonth(sanitizeCompanies(blob.companies)),
   };
 }
+
+/** `netIncomeInputOf` with a normal year's mortgage interest. Mirrors FinanceContext `projectionIncomeInput`. */
+const projectionIncomeInputOf = (blob: ExportPayload): NetIncomeInput =>
+  ({ ...netIncomeInputOf(blob), annualMortgageInterest: fullYearMortgageInterest(blob) });
 
 export function netMonthlyFor(blob: ExportPayload, monthKey: string): number {
   return netMonthlyIncome(netIncomeInputOf(blob), monthKey);
@@ -303,6 +352,7 @@ export function savingsView(blob: ExportPayload, monthKey: string, income = effe
     monthSaving,
     planPaydown,
     savings: view,
+    planSavings: plan,
     contributions,
     planContributions,
     fixedTotal,
@@ -384,13 +434,15 @@ export function incomeStats(blob: ExportPayload, monthKey: string) {
 /**
  * The income a yearly view (one month's saving × 12) uses: the month's income
  * set by hand, else the card year's mean when the skattekort sets the month,
- * else the month's own net. Mirrors FinanceContext `projectionMonthlySaving`
+ * else the month's own net without a commission paid in it and with a normal
+ * year's mortgage interest. An income set by hand or from a payslip keeps any
+ * commission in it. Mirrors FinanceContext `projectionMonthlySaving`
  * and `currentPlanMonthlySaving`.
  */
 export function projectionIncome(blob: ExportPayload, monthKey: string): number {
   return budgetIncomes(blob)[monthKey]
     ?? cardYearMeanNet(netIncomeInputOf(blob), monthKey)
-    ?? recurringNetMonthlyIncome(netIncomeInputOf(blob), monthKey);
+    ?? projectionNetMonthlyIncome(projectionIncomeInputOf(blob), monthKey);
 }
 
 /**
@@ -446,7 +498,6 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
   // DTI includes the mortgage and counts revolving lines at their full credit
   // frame (capacityDebt), mirroring DashboardPage.tsx: the headline uses the
   // user's share of a joint mortgage, `dtiFullLoan` the whole loan (the bank's view).
-  const shares = ownershipShares(blob.assets, monthKey);
   const myDebt = myHouseDebt(blob.assets, monthKey);
   const dti = calcDebtToIncome(myDebt + lendingDebtTotal(blob.debts ?? []), gross);
   const dtiFullLoan = calcDebtToIncome(blob.assets.houseDebt + lendingDebtTotal(blob.debts ?? []), gross);
@@ -460,10 +511,12 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
         m.ratePct,
         m.paymentTermMonths / 12,
         rentefradragRatePct(),
+        m.loanType,
+        m.yearInterest,
       )
     : null;
   const mortgage = mortgageStatus
-    ? { ...mortgageStatus, annualTaxDeduction: mortgageStatus.annualTaxDeduction * shares.debt }
+    ? { ...mortgageStatus, annualTaxDeduction: userTaxDeduction(blob, mortgageStatus.annualTaxDeduction, monthKey) }
     : null;
   const currentJob = (blob.jobs ?? []).find((j) => !j.endDate);
   return {
@@ -476,6 +529,15 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
       // null = not set; the advice then treats it as 'medium' / 'stable'.
       riskProfile: riskProfileOf(blob.profile),
       incomeStability: incomeStabilityOf(blob.profile),
+      // Only when married (edit_settings action set_profile): how a spouse counts in the
+      // user's tax. null = not entered (wealth taken as equal to the user's; interest as the loan share).
+      ...(taxedAsSpouses(blob.profile, blob.region ?? 'no') ? {
+        civilStatus: 'married' as const,
+        spouseNetWealth: spouseWealth(blob)?.netWealth ?? null,
+        interestSharePct: blob.profile?.interestSharePct ?? null,
+        // A chosen part is not used while others share the loan and none is marked as the spouse.
+        ...(blob.profile?.interestSharePct !== undefined ? { interestShareUsed: interestSplit(blob, monthKey) !== null } : {}),
+      } : {}),
       currentJob: currentJob ? [currentJob.role, currentJob.employer].filter(Boolean).join(' · ') : '',
     },
     // Free-text context the user keeps about their plans / long-term goals. Read
@@ -508,10 +570,11 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
 /** Feriepenger/half-trekk shaping of un-overridden months (Norway only). Mirrors FinanceContext `seasonalIncomeShape`. */
 function seasonalConfig(blob: ExportPayload, monthKey: string) {
   const year = yearOf(monthKey);
+  const salaried = activeGrossAnnual(blob, monthKey) > 0;
   return seasonalShape(
-    netIncomeInputOf(blob),
+    salaried ? netIncomeInputOf(blob) : projectionIncomeInputOf(blob),
     grossAnnualIncome(blob, monthKey),
-    activeGrossAnnual(blob, monthKey) > 0 ? holidaySurplus(blob, year) : 0,
+    salaried ? holidaySurplus(blob, year) : 0,
     year,
   );
 }
@@ -635,18 +698,22 @@ function perMonthFixed(blob: ExportPayload, nowKey: string) {
 
 /** Transactions with internal (own-account) transfers netted out, mirroring the
  *  app's `nonTransferTransactions` (two-legged pairs + transferRule matches).
- *  Outlays for the employer and their refunds are left out too. */
+ *  Outlays for the employer and their refunds are left out too; of a settled
+ *  outlay the part that was not refunded stays. */
 function nonTransferTransactions(blob: ExportPayload) {
   const txs = blob.dailyTransactions ?? [];
   const excluded = excludedTransferIds(txs, blob.transferRules ?? []);
-  return txs.filter((tx) => !excluded.has(tx.id) && !isOutlay(tx));
+  return withoutOutlays(txs.filter((tx) => !excluded.has(tx.id)));
 }
 
 function openOutlaysSummary(blob: ExportPayload) {
   const open = openOutlays(blob.dailyTransactions ?? []);
   return {
     total: Math.round(outlayTotal(open) * 100) / 100,
-    rows: open.map((tx) => ({ id: tx.id, date: tx.date, description: tx.description, merchant: tx.merchant, amount: tx.amount })),
+    rows: open.map((tx) => ({
+      id: tx.id, date: tx.date, description: tx.description, merchant: tx.merchant, amount: tx.amount,
+      ...(outlayRefunded(tx) > 0 ? { refunded: outlayRefunded(tx), remaining: outlayRemainder(tx) } : {}),
+    })),
   };
 }
 
@@ -659,13 +726,18 @@ export function spendingAnalysis(blob: ExportPayload, monthKey = osloMonthKey(),
   const prior6 = lastNMonthKeys(monthAnchor(addMonthsKey(monthKey, -1)), 6);
   // A month in progress is compared with the same days of the months before it.
   const throughDay = comparableThroughDay(monthKey, today);
+  const suggestions = budgetSuggestions(blob.dailyTransactions ?? [], blob.fixedExpenses ?? [], monthKey, {
+    recurring: blob.dismissedRecurringSuggestions ?? [], links: blob.dismissedLinkSuggestions ?? [],
+  });
   return {
     monthKey,
     byCategory: spendByCategory(txs, monthKey),
     monthOverMonth: categoryMoM(txs, monthKey, addMonthsKey(monthKey, -1), throughDay),
     budgetProgress: budgetProgress(txs, monthKey, blob.categoryBudgets ?? {}),
     headline: topSpendInsight(txs, monthKey, prior6, throughDay),
-    recurringUntracked: detectRecurring(txs, blob.fixedExpenses ?? [], monthKey),
+    // The Budget page's two suggestion boxes, without the ones the user dismissed.
+    recurringUntracked: suggestions.recurring,
+    expenseLinkSuggestions: suggestions.links,
     // Outlays paid for the employer, from any month, not refunded yet. Not part
     // of the spending above; mark them with edit_transactions action mark_refunded.
     openOutlays: openOutlaysSummary(blob),
@@ -689,7 +761,7 @@ export function yearReviewSummary(
   const txs = nonTransferTransactions(blob);
   const payslips = blob.payslips ?? {};
   const snapshots = blob.balanceSnapshots ?? {};
-  const history = blob.netWorthHistory ?? {};
+  const { totals: history, gaps, isFilled } = historyOf(blob, monthKey);
   const years = availableReportYears({
     transactions: txs, payslips, snapshots, netWorthHistory: history, nowMonthKey: monthKey,
   });
@@ -711,6 +783,8 @@ export function yearReviewSummary(
     payslips,
     snapshots,
     netWorthHistory: history,
+    historyGaps: gaps,
+    isFilled,
     currentNetWorth: netWorth(blob, monthKey),
     nowMonthKey: monthKey,
   });
@@ -751,6 +825,8 @@ export function debtAnalysis(
       type: d.type,
       balance: finiteDebt(d).balance,
       rate: finiteDebt(d).rate,
+      ...(d.loanType === 'serial' && !d.revolving ? { loanType: d.loanType } : {}),
+      ...(d.rateHistory?.length && !d.revolving ? { rateHistory: d.rateHistory } : {}),
       // What rate means: 'interestFree' (rate is the rate after the period),
       // 'unknown' (rate is a placeholder) or 'known'.
       rateStatus: debtRateStatus(d, monthKey),
@@ -807,13 +883,14 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
   // Measured as the Goals card does: net worth after all debt for a net-worth
   // goal, and each goal's pace from its own source in the recorded snapshots.
   const nw = netWorth(blob, monthKey);
+  const { gaps, isFilled } = historyOf(blob, monthKey);
 
   const goals = (blob.goals ?? []).map((g) => {
     const current = goalCurrentValue(g, blob.assets, nw);
     const remaining = Math.max(0, g.target - current);
     const deadlineMonths =
       g.deadline && g.deadline >= monthKey ? monthIndex(g.deadline) - monthIndex(monthKey) : null;
-    const pace = goalPace(goalSourceSeries(g, blob.balanceSnapshots ?? {}), remaining, deadlineMonths);
+    const pace = goalPace(goalSourceSeries(g, blob.balanceSnapshots ?? {}, gaps, isFilled), remaining, deadlineMonths);
     return {
       id: g.id,
       name: g.name,
@@ -857,6 +934,7 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
 export function recommendations(blob: ExportPayload, monthKey = osloMonthKey()) {
   const { view: v, plan, planMonthlySaving } = budgetPlan(blob, monthKey);
   const health = savingsRateHealth(blob, monthKey, v);
+  const recorded = historyOf(blob, monthKey);
   // The Dashboard's emergency-fund card: the buffer against essential expenses,
   // with the months band the risk profile and income stability set. Only the
   // free part of the buffer counts: earmarks are set aside for known costs.
@@ -902,9 +980,11 @@ export function recommendations(blob: ExportPayload, monthKey = osloMonthKey()) 
     savingsRate: health.status,
     history: computeHistoryInsights(
       blob.balanceSnapshots ?? {},
-      blob.netWorthHistory ?? {},
+      recorded.totals,
       netWorth(blob, monthKey),
       monthKey,
+      recorded.gaps,
+      recorded.isFilled,
     ),
   };
 }
@@ -949,7 +1029,7 @@ export function whatIfExtraDebtPayment(
   const basePayment = debt.minPayment;
   return {
     debt: { id: debt.id, name: debt.name, balance: debt.balance, rate: debt.rate, minPaymentUnknown: paymentUnknown(found) },
-    ...extraPaymentSavings(debt.balance, debt.rate, basePayment, extraMonthly),
+    ...extraPaymentSavings(debt.balance, debt.rate, basePayment, extraMonthly, debt.loanType),
   };
 }
 
@@ -1010,9 +1090,9 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
     marginalTaxRatePct: gross <= 0
       ? null
       : region === 'no'
-        ? calcMarginalTaxRate(gross, ips, year, annualMortgageInterest(blob))
+        ? calcMarginalTaxRate(gross, ips, year, mortgageInterestFor(blob)(year))
         : customTaxRate(blob),
-    annualMortgageInterestDeduction: Math.round(annualMortgageInterest(blob)),
+    annualMortgageInterestDeduction: Math.round(mortgageInterestFor(blob)(year)),
     netMonthlyDerived: netMonthlyFor(blob, monthKey),
     netMonthlyEffective: Math.round(effectiveIncome(blob, monthKey)),
     netMonthlyOverridden: blob.monthlyIncomes?.[monthKey] !== undefined,
@@ -1135,8 +1215,10 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
   const otpIncludesOvertime = p.otpIncludesOvertime === true;
   const otpScheme = otpSchemeFor(p, blob.jobs ?? []);
   const otpCounted = otpCountedPay(blob.bonuses ?? [], blob.overtime ?? [], otpScheme);
-  const otpBase = otpPensionableIncome(pensionableIncome, otpCounted, currentYear);
-  const otpProjectionBase = otpProjectedPensionableIncome(pensionableIncome, otpCounted, currentYear);
+  const otpPay = { salaries: blob.salaries ?? [], jobs: blob.jobs ?? [], bonuses: blob.bonuses ?? [], overtime: blob.overtime ?? [] };
+  const { fixed: otpFixed, base: otpBase, lastYearJobs } = otpYearBase(otpPay, otpScheme, monthKey);
+  const otpProjectionBase = otpProjectedPensionableIncome(
+    otpFixedPay(otpPay.salaries, otpPay.jobs, otpScheme, monthKey), otpCounted, currentYear);
   const otpAnnualContribution = otpContribution(otpBase, p.otpEmployerPct + p.otpEmployeePct, taxYearNow());
   const otpProjectedContribution = otpContribution(otpProjectionBase, p.otpEmployerPct + p.otpEmployeePct, taxYearNow());
   const ipsAnnualContribution = Math.min(p.ipsAnnualContribution, ipsMaxDeduction(currentYear));
@@ -1150,6 +1232,7 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     ipsGrowthRate: p.ipsGrowthRate,
     yearsToRetire,
     startYear: currentYear,
+    foreign: p,
   });
   const atRetirement = projection.length > 0 ? projection[projection.length - 1] : null;
   const currentBeholdning = p.folketrygdBeholdning > 0
@@ -1175,6 +1258,8 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     : 0;
   // Everything in today's kroner, as the Pension page: folketrygd and AFP are at
   // today's G, and the OTP/IPS payouts are discounted by inflation to retirement.
+  const foreignRows = readForeignPensions(p.foreignPensions);
+  const foreign = foreignPayouts(p, currentYear, inflationPct);
   const income = retirementIncomeInTodaysKroner({
     folketrygdAnnual: folketrygd.annual,
     afpAnnual: afpAnnualAmount,
@@ -1182,19 +1267,18 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     ipsAnnualPayout,
     yearsToRetire,
     inflationPct,
+    foreign,
   });
-  const pensionTax = region === 'no'
-    ? calcPensionIncomeTax(income.gross, taxYearNow())
-    : calcTaxByRegion(income.gross, region, customRate, 0, 0, 0, taxYearNow());
+  const pensionTax = retirementIncomeTax(income.gross, foreign, region, customRate, taxYearNow());
   const holidayPay = pensionableIncome > 0 ? holidaySurplus(blob, yearOf(monthKey)) : 0;
-  const currentNetAnnual = taxFor(blob, pensionableIncome + holidayPay, yearOf(monthKey)).netAnnual;
-  const replacementRatePct = currentNetAnnual > 0 ? Math.round((pensionTax.netAnnual / currentNetAnnual) * 1000) / 10 : 0;
+  const currentNetAnnual = taxFor(blob, pensionableIncome + holidayPay, yearOf(monthKey), true).netAnnual;
+  const replacementRatePct = currentNetAnnual > 0 ? Math.round((pensionTax.net / currentNetAnnual) * 1000) / 10 : 0;
   const beholdningEstimate = estimateBeholdning({ birthYear: p.birthYear, currentYear, annualIncome: pensionableIncome });
   // The auto-post toggles: what each posts a month, and why the page disables it.
-  const otpMonthly = otpContribution(pensionableIncome, p.otpEmployerPct + p.otpEmployeePct, taxYearNow()) / 12;
+  const otpMonthly = otpContribution(otpFixed, p.otpEmployerPct + p.otpEmployeePct, taxYearNow()) / 12;
   return {
     configured: true as const,
-    settings: p,
+    settings: p.foreignPensions ? { ...p, foreignPensions: foreignRows } : p,
     // When the profile has a birth date, the birth year follows it (edit_settings action set_profile).
     birthYearFromProfile: Boolean(blob.profile?.birthDate),
     hasBirthYear,
@@ -1202,10 +1286,14 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     pensionableIncome: Math.round(pensionableIncome),
     otpIncludesBonuses,
     otpIncludesOvertime,
+    otpIncludesOnCall: p.otpIncludesOnCall !== false,
+    otpUsesLastYearPay: p.otpUsesLastYearPay === true,
+    // Jobs on this year's pay although the plan uses last year's: pay is not recorded for every month of last year.
+    otpJobsWithoutLastYear: lastYearJobs.missing,
     // Set when only this job's bonuses and overtime count toward the OTP base.
     otpJobId: otpScheme.otpJobId ?? null,
     // The pay the OTP contribution is taken on, before the 12G cap: this year's
-    // (fixed + this year's bonuses and overtime if counted) and the recurring one the projection uses.
+    // (fixed + this year's bonuses and overtime if counted, or last year's pay) and the recurring one the projection uses.
     otpBase: Math.round(otpBase),
     otpProjectionBase: Math.round(otpProjectionBase),
     otpAnnualContribution: Math.round(otpAnnualContribution),
@@ -1218,17 +1306,20 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     pkbHoldings: pkbHoldings(blob),
     balanceAtRetirement: Math.round(atRetirement?.total ?? privatePensionBalance(p)),
     projection,
+    // Pension from abroad, when there is any: what each row pays (settings.foreignPensions has the stored rows).
+    ...(foreignRows.length > 0 ? { foreignPayouts: foreign.map((f) => ({ ...f, annual: Math.round(f.annual) })) } : {}),
     // Retirement income in today's kroner (OTP/IPS discounted at `inflationPct`).
     retirementIncomeAnnual: {
       folketrygd: Math.round(income.folketrygd),
       afp: Math.round(income.afp),
       otp: Math.round(income.otp),
       ips: Math.round(income.ips),
+      ...(foreignRows.length > 0 ? { foreign: Math.round(income.foreign) } : {}),
       gross: Math.round(income.gross),
-      net: Math.round(pensionTax.netAnnual),
+      net: Math.round(pensionTax.net),
     },
-    netPensionMonthly: Math.round(pensionTax.netAnnual / 12),
-    pensionTaxAnnual: Math.round(pensionTax.totalTax),
+    netPensionMonthly: Math.round(pensionTax.net / 12),
+    pensionTaxAnnual: Math.round(pensionTax.tax),
     replacementRatePct,
     folketrygd: {
       // The NAV beholdning used today: the stored one, else the estimate.
@@ -1262,7 +1353,7 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     inTodaysKroner: {
       inflationPct,
       grossAnnual: Math.round(income.gross),
-      netMonthly: Math.round(pensionTax.netAnnual / 12),
+      netMonthly: Math.round(pensionTax.net / 12),
       replacementRatePct,
     },
   };
@@ -1302,6 +1393,7 @@ function activeMortgage(blob: ExportPayload, monthKey: string) {
     ratePct: homeowner ? h?.rente ?? 5.5 : loanRate,
     termYears: homeowner ? (hasTerm ? paymentTermMonths(h) / 12 : 25) : loanTerm,
     remainingMonths: homeowner ? (hasTerm ? effectiveRemainingMonths(h, monthKey) : 300) : termMonthsFromYears(loanTerm),
+    loanType: homeowner ? h?.loanType : blob.loan?.loanType,
   };
 }
 
@@ -1321,27 +1413,16 @@ export interface ForecastOverrides {
 export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {}, monthKey = osloMonthKey()) {
   const a = blob.forecastAssumptions?.a;
   const currentGross = grossAnnualIncome(blob, monthKey);
-  const sorted = [...(blob.salaries ?? [])].sort((x, y) => x.effectiveDate.localeCompare(y.effectiveDate));
-  let raiseSeed = 4.5;
-  if (sorted.length >= 2) {
-    const first = sorted[0];
-    const last = sorted[sorted.length - 1];
-    const [fy, fm] = first.effectiveDate.split('-').map(Number);
-    const [ly, lm] = last.effectiveDate.split('-').map(Number);
-    const yrs = ((ly - fy) * 12 + (lm - fm)) / 12;
-    if (yrs > 0 && first.grossAnnual > 0) {
-      const cagr = (Math.pow(last.grossAnnual / first.grossAnnual, 1 / yrs) - 1) * 100;
-      if (Number.isFinite(cagr) && cagr > 0) raiseSeed = Math.round(cagr * 10) / 10;
-    }
-  }
+  const raiseSeed = raiseSeedPct(blob.salaries ?? []);
   // Holiday pay above salary, as ForecastPage: only with real salaries.
   const fromSalaries = activeGrossAnnual(blob, monthKey) > 0;
   const startHolidaySurplus = fromSalaries ? holidaySurplus(blob, yearOf(monthKey)) : 0;
   const feriepengesatsPct = fromSalaries && (blob.region ?? 'no') === 'no'
     ? blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT
     : 0;
-  const net = taxFor(blob, currentGross + startHolidaySurplus, yearOf(monthKey)).netAnnual;
-  const { planMonthlySaving } = budgetPlan(blob, monthKey, projectionIncome(blob, monthKey));
+  const net = taxFor(blob, currentGross + startHolidaySurplus, yearOf(monthKey), true).netAnnual;
+  const { view, planMonthlySaving } = budgetPlan(blob, monthKey, projectionIncome(blob, monthKey));
+  const spouse = spouseWealth(blob);
   const savingsPctRaw = net > 0 ? (planMonthlySaving * 12 / net) * 100 : 0;
   const savingsSeed = Number.isFinite(savingsPctRaw) && savingsPctRaw > 0 ? Math.min(90, Math.round(savingsPctRaw)) : 25;
 
@@ -1360,7 +1441,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
   const rows = projectForecast(
     {
       currentGross,
-      mortgage: forecastMortgage(owed, mortgagePlanPaydown(owed, blob.fixedExpenses ?? [], blob.savingsAllocations)),
+      mortgage: forecastMortgage(owed, mortgagePlanPaydown(owed, blob.fixedExpenses ?? [], blob.savingsAllocations), interestSplit(blob, monthKey)),
       region: blob.region ?? 'no',
       customTaxRatePct: customTaxRate(blob),
       ipsAnnualContribution: blob.pension?.ipsAnnualContribution ?? 0,
@@ -1370,20 +1451,33 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
       houseGrowthPct: blob.houseGrowthRate ?? 3,
       startShares: eq.netInvestment,
       startOtherAssets: eq.netCrypto + sumSavings(blob.assets) + blob.assets.bsu + blob.assets.bufferAccount,
+      savingsSplit: savingsSplit(view.planSavings, planMonthlySaving),
+      spouse,
       debts: withLinkedPayments(blob.debts ?? [], blob.fixedExpenses ?? [], blob.savingsAllocations),
       monthKey,
       startHolidaySurplus,
       feriepengesatsPct,
       jobsFor: fromSalaries ? jobGrossFor(blob.salaries ?? [], blob.jobs ?? []) : undefined,
+      extraPay: fromSalaries ? jobExtraPay(blob.salaries ?? [], blob.jobs ?? [], blob.bonuses ?? [], blob.overtime ?? []) : undefined,
       companies: blob.assets.companies,
       dividends: forecastDividends(sanitizeCompanies(blob.companies), monthKey),
+      foreignPension: blob.pension,
     },
     scenario,
   );
-  const history = Object.entries(blob.netWorthHistory ?? {})
+  const recorded = historyOf(blob, monthKey);
+  const snaps = blob.balanceSnapshots ?? {};
+  const history = Object.entries(recorded.totals)
     .sort(([x], [y]) => x.localeCompare(y))
-    .map(([month, value]) => ({ month, value }));
-  return { monthKey, scenario, projection: rows, netWorthHistory: history };
+    .map(([month, value]) => ({
+      month,
+      // The month's balances count before the total, as in the app: debts filled in
+      // or corrected later are only there.
+      value: snaps[month]?.debts ? netWorthFromSnapshot(snaps[month]) : value,
+      ...historyMarks(recorded, month),
+    }));
+  // The spouse the wealth tax counts, held flat; netWealth null = taken as equal to the user's.
+  return { monthKey, scenario, projection: rows, ...(spouse ? { wealthTaxSpouse: spouse } : {}), netWorthHistory: history };
 }
 
 /** Both loans of a transitioning user; null for the other modes. */
@@ -1392,6 +1486,7 @@ function transitionPlan(blob: ExportPayload, monthKey: string) {
   return calcTransitionNewLoan({ ...DEFAULT_TRANSITION, ...blob.transition }, mortgageOwed(blob, monthKey).fullBalance, {
     kjoepesum: blob.loan?.kjoepesum ?? 0, egenkapital: blob.loan?.egenkapital ?? 0,
     rente: blob.loan?.rente ?? 5.5, nedbetalingstid: blob.loan?.nedbetalingstid ?? 25, termingebyr: blob.loan?.termingebyr ?? 0,
+    loanType: blob.loan?.loanType,
   }, ownershipShares(blob.assets, monthKey));
 }
 
@@ -1417,13 +1512,13 @@ function transitionLoans(blob: ExportPayload, monthKey: string) {
       ratePct: c.ratePct,
       remainingMonths: c.remainingMonths,
       remainingTerm: { years: remaining.years, months: remaining.months },
-      monthlyPayment: Math.round(calcMonthlyPayment(c.fullBalance, c.ratePct, c.paymentTermMonths / 12) + (blob.homeowner?.termingebyr ?? 0)),
+      monthlyPayment: Math.round(calcLoanPayment(c.fullBalance, c.ratePct, c.paymentTermMonths / 12, c.loanType) + (blob.homeowner?.termingebyr ?? 0)),
     },
     planned: {
       balance: Math.round(p.balance),
       ratePct: p.ratePct,
       termYears: p.termYears,
-      monthlyPayment: Math.round(calcMonthlyPayment(p.balance, p.ratePct, p.termYears) + (blob.loan?.termingebyr ?? 0)),
+      monthlyPayment: Math.round(calcLoanPayment(p.balance, p.ratePct, p.termYears, p.loanType) + (blob.loan?.termingebyr ?? 0)),
     },
   };
 }
@@ -1439,7 +1534,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
   const planPaydown = housingMode === 'homeowner'
     ? mortgagePlanPaydown(mortgageOwed(blob, monthKey), blob.fixedExpenses ?? [], blob.savingsAllocations, { wholeLoan: true })
     : 0;
-  const paydownSaved = paydownMonthsSaved(m.balance, m.ratePct, m.termYears * 12, planPaydown);
+  const paydownSaved = paydownMonthsSaved(m.balance, m.ratePct, m.termYears * 12, planPaydown, m.loanType);
   const paydownRemaining = Math.max(0, m.remainingMonths - paydownSaved);
   // The contract timeline (term elapsed is against it); the payoff month follows the paydown.
   const timeline = housingMode === 'homeowner'
@@ -1448,13 +1543,14 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
   const payoffWithPaydown = housingMode === 'homeowner' && paydownSaved > 0
     ? loanTimeline(blob.homeowner?.startDate, paydownRemaining / 12, monthKey).payoffDate
     : timeline?.payoffDate ?? null;
-  const schedule = m.balance > 0 && m.termYears > 0 ? calcAmortizationSchedule(m.balance, m.ratePct, m.termYears, planPaydown) : [];
+  const schedule = m.balance > 0 && m.termYears > 0 ? calcAmortizationSchedule(m.balance, m.ratePct, m.termYears, planPaydown, m.loanType) : [];
   const houseValue = blob.assets.houseValue;
   const monthlyFee = housingMode === 'homeowner' ? blob.homeowner?.termingebyr ?? 0 : blob.loan?.termingebyr ?? 0;
-  const monthlyPayment = calcMonthlyPayment(m.balance, m.ratePct, m.termYears) + monthlyFee;
+  const monthlyPayment = calcLoanPayment(m.balance, m.ratePct, m.termYears, m.loanType) + monthlyFee;
   const shares = ownershipShares(blob.assets, monthKey);
   // The rate as of monthKey: a notified rate whose month has come is the rate.
   const h = withNotifiedRate(blob.homeowner, monthKey);
+  const prior = priorLoanInterestOf(blob.homeowner, Number(monthKey.slice(0, 4)));
   const status = housingMode === 'homeowner' && h
     ? calcHomeownerMortgageStatus(
         mortgageOwed(blob, monthKey).fullBalance,
@@ -1462,6 +1558,8 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
         h.rente,
         paymentTermMonths(h) / 12,
         rentefradragRatePct(),
+        h.loanType,
+        mortgageOwed(blob, monthKey).yearInterest,
       )
     : null;
   return {
@@ -1470,6 +1568,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
     // 'current' = the homeowner's real mortgage; 'planned' = the loan being planned
     // for a purchase (first-buyer / transitioning), not a debt that exists yet.
     loanKind: housingMode === 'homeowner' ? 'current' : 'planned',
+    ...(m.loanType === 'serial' ? { loanType: m.loanType } : {}),
     balance: Math.round(m.balance),
     ratePct: m.ratePct,
     // Contract term left at monthKey (counts down for the current mortgage).
@@ -1503,7 +1602,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
       myHouseDebt: Math.round(myHouseDebt(blob.assets, monthKey)),
       myMonthlyPayment: housingMode === 'homeowner' ? Math.round(monthlyPayment * shares.debt) : null,
     },
-    status: status ? { ...status, annualTaxDeduction: status.annualTaxDeduction * shares.debt } : null,
+    status: status ? { ...status, annualTaxDeduction: userTaxDeduction(blob, status.annualTaxDeduction, monthKey) } : null,
     notifiedRate: h?.notifiedRate != null
       ? { ratePct: h.notifiedRate, from: h.notifiedRateFrom ?? null }
       : null,
@@ -1515,6 +1614,10 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
           balanceAsOf: blob.homeowner.currentMortgageBalanceAsOf ?? null,
           startDate: blob.homeowner.startDate ?? null,
           termingebyr: blob.homeowner.termingebyr,
+          // Absent = annuity, and no earlier rate recorded.
+          ...(h?.loanType ? { loanType: h.loanType } : {}),
+          ...(h?.rateHistory?.length ? { rateHistory: h.rateHistory } : {}),
+          ...(loanYear(blob.homeowner, blob.residences, monthKey).asksPrior ? { priorLoanInterest: prior ?? null } : {}),
         }
       : null,
     timeline,
@@ -1553,6 +1656,10 @@ export function housing(blob: ExportPayload, monthKey = osloMonthKey()) {
     overridden: { income: o?.arslonn != null, debt: o?.gjeld != null, equity: o?.egenkapital != null },
   };
   const scenarios = blob.secondHomeScenarios ?? [];
+  const own = { gross, interest: fullYearMortgageInterest(blob) };
+  // As the panel: the household's own balances, in Norway only.
+  const household = (blob.region ?? 'no') === 'no'
+    ? secondHomeHousehold(blob.assets, totalNonMortgageDebt(blob), spouseWealth(blob), monthKey, foreignTaxedWealth(blob.pension?.foreignPensions)) : null;
   return {
     monthKey,
     housingMode: blob.housingMode ?? 'first_buyer',
@@ -1560,14 +1667,19 @@ export function housing(blob: ExportPayload, monthKey = osloMonthKey()) {
       inputs,
       // The stored overrides (edit_mortgage action set_capacity_overrides); null = derived from the data.
       overrides: { ...DEFAULT_CAPACITY_OVERRIDES, ...o },
-      result: calcBorrowingCapacity(inputs.grossAnnualIncome, inputs.equity, inputs.existingDebt, inputs.ratePct, inputs.termYears),
+      result: calcBorrowingCapacity(inputs.grossAnnualIncome, inputs.equity, inputs.existingDebt, inputs.ratePct, inputs.termYears, blob.loan?.loanType),
     },
     plannedPurchase: blob.loan ?? null,
     secondHome: {
-      portfolio: calcPortfolio(scenarios, gross, portfolioExistingDebt(blob.assets.houseDebt, blob.debts ?? [])),
-      scenarios: scenarios.map((s) => ({ id: s.id, name: s.name, strategy: s.strategy, summary: summarizeScenario(s) })),
+      portfolio: calcPortfolio(scenarios, gross, portfolioExistingDebt(blob.assets.houseDebt, blob.debts ?? []), own.interest),
+      scenarios: scenarios.map((s) => ({ id: s.id, name: s.name, strategy: s.strategy, summary: summarizeScenario(s, own), tax: calcScenarioTax(s, own, household) })),
     },
   };
+}
+
+/** The on-call part of your salary the pension plan leaves out, when the salary comes from the salary page (not an override). */
+function ownOtpLeftOut(blob: ExportPayload, monthKey: string): number {
+  return blob.employerSalaryOverride != null ? 0 : otpOnCallLeftOut(blob.salaries ?? [], blob.jobs ?? [], blob.pension ?? {}, monthKey);
 }
 
 /** Employer cost, billing rate and margin. Mirrors EmployerCostPage, incl. its solve-for mode. */
@@ -1580,10 +1692,11 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
   const otpPct = blob.pension?.otpEmployerPct ?? 5;
   const isNo = (blob.region ?? 'no') === 'no';
   const hours = calcBillableHours(billing);
+  const otpLeftOut = ownOtpLeftOut(blob, monthKey);
   const gross = billing.solveFor === 'salary'
-    ? calcFairGross(storedRate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, taxYearNow(), isNo)
+    ? calcFairGross(storedRate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, taxYearNow(), isNo, otpLeftOut)
     : storedGross;
-  const cost = calcEmployerCost(gross, otpPct, costConfig, isNo, taxYearNow(), isNo);
+  const cost = calcEmployerCost(gross, otpPct, costConfig, isNo, taxYearNow(), isNo, otpLeftOut);
   const breakEven = calcBillingRate(cost.totalEmployerCost, billing);
   const rate = billing.solveFor === 'rate' ? breakEven.targetHourly : storedRate;
   const result = calcBilledRate(rate, hours, cost.totalEmployerCost);
@@ -1598,7 +1711,7 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
     marginPct: billing.solveFor === 'margin' ? result.marginPct : billing.targetMarginPct,
     markupOverBreakEvenPct: breakEven.breakEvenHourly > 0 ? (rate / breakEven.breakEvenHourly - 1) * 100 : 0,
     fairGrossAtTargetMargin: billing.solveFor === 'margin'
-      ? Math.round(calcFairGross(rate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, taxYearNow(), isNo))
+      ? Math.round(calcFairGross(rate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, taxYearNow(), isNo, otpLeftOut))
       : null,
     employerCost: cost,
     billing: breakEven,
@@ -1612,7 +1725,7 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
  * where the blob has none). What the settings and employer-cost writes of
  * edit_settings and edit_company_model change.
  */
-export function settings(blob: ExportPayload) {
+export function settings(blob: ExportPayload, now: Wall = osloWall()) {
   return {
     region: blob.region ?? 'no',
     customTaxRatePct: customTaxRate(blob),
@@ -1634,23 +1747,72 @@ export function settings(blob: ExportPayload) {
       salaryOverride: blob.employerSalaryOverride ?? null,
     },
     forecastScenarios: { ...DEFAULT_FORECAST_ASSUMPTIONS, ...blob.forecastAssumptions },
+    reminders: reminders(blob, now),
   };
+}
+
+/** Each reminder as Settings › Reminders shows it (the stored choice), and whether the bell shows it now. */
+function reminders(blob: ExportPayload, now: Wall) {
+  const { state, sources } = reminderInputs(blob, now);
+  return reminderStatuses(state, sources, now).map((s) => {
+    const stored = state.items[s.id] ?? DEFAULT_SETTINGS[s.id];
+    return {
+      id: s.id,
+      ...stored,
+      // "After payday" without a payday runs on another schedule until one is set.
+      ...(s.setting.when !== stored.when ? { inForce: { when: s.setting.when, n: s.setting.n } } : {}),
+      used: s.used,
+      showsNow: s.due,
+      snoozedUntil: state.snoozedUntil[s.id] ?? null,
+    };
+  });
+}
+
+/** Every balance the user types in, with its age, as the dashboard's balance check reads it (useBalanceAges). */
+export function balanceAgesOf(blob: ExportPayload, monthKey = osloMonthKey()): BalanceAge[] {
+  const rates = settings(blob).assumptions;
+  return balanceAges(
+    trackedBalances(blob.assets, { ...DEFAULT_PENSION, ...blob.pension }, blob.debts ?? [], rates),
+    blob.balanceSnapshots ?? {}, blob.touched ?? {}, monthKey,
+  );
+}
+
+function balanceCheck(blob: ExportPayload, monthKey: string) {
+  return balanceAgesOf(blob, monthKey).map((b) => ({
+    path: b.path,
+    name: 'name' in b.ref ? b.ref.name : b.ref.key,
+    value: b.value,
+    lastSet: b.lastTouched,
+    monthsOld: b.monthsOld,
+    stale: b.stale,
+    // What it would be now at its expected return; a suggestion, never posted.
+    ...(b.stale ? { suggestedValue: growthSuggestion(b.value, b.growthPct, b.monthsOld) } : {}),
+  }));
+}
+
+/** What a read says about a past month's net worth: what it `missing`, or that it is `estimated`. */
+function historyMarks({ gaps, isFilled }: ReturnType<typeof historyOf>, month: string) {
+  return { ...(gaps[month] ? { missing: gaps[month] } : {}), ...(isFilled(month) ? { estimated: true } : {}) };
 }
 
 /**
  * Every recorded month, newest first, as the history manager lists it: the
  * stored snapshot's source, net worth and balances (what edit_assets action set_history_month
  * edits), and the net-worth figure the app recorded that month. A month with
- * only a net-worth figure has `snapshot: null`.
+ * only a net-worth figure has `snapshot: null`. `missing` marks one whose net
+ * worth lacks debt or an own share, and `correctedNetWorth` is a total less what
+ * the user said to take out of it.
  */
-function balanceHistory(blob: ExportPayload) {
+function balanceHistory(blob: ExportPayload, recorded: ReturnType<typeof historyOf>) {
   const snaps = blob.balanceSnapshots ?? {};
   const nw = blob.netWorthHistory ?? {};
   const months = [...new Set([...Object.keys(snaps), ...Object.keys(nw)])].sort().reverse();
   return months.map((month) => ({
     month,
     recordedNetWorth: nw[month] ?? null,
+    ...(!snaps[month] && recorded.totals[month] !== nw[month] ? { correctedNetWorth: recorded.totals[month] } : {}),
     snapshot: snaps[month] ? historyMonthSummary(snaps[month]) : null,
+    ...historyMarks(recorded, month),
   }));
 }
 
@@ -1673,6 +1835,7 @@ function debtsWithPaymentFlag(blob: ExportPayload, monthKey: string) {
 /** Every balance with its id, for the write tools, plus recent snapshots and wealth tax. */
 export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
   const eq = computeEquityBreakdown(blob.assets, monthKey);
+  const recorded = historyOf(blob, monthKey);
   const snapshots = Object.keys(blob.balanceSnapshots ?? {}).sort().slice(-12);
   const nonMortgageDebt = totalNonMortgageDebt(blob);
   return {
@@ -1690,16 +1853,13 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
     fixedExpenses: blob.fixedExpenses ?? [],
     // Formuesskatt estimate as AssetPage shows it (Norway only).
     wealthTax: (blob.region ?? 'no') === 'no'
-      ? calcWealthTax({
-          primaryHomeValue: myHouseValue(blob.assets, monthKey),
-          primaryHomeShare: ownershipShares(blob.assets, monthKey).own,
-          shares: blob.assets.portfolio + readCompaniesSummary(blob.assets.companies).wealthShares,
-          otherAssets: blob.assets.crypto + sumSavings(blob.assets) + blob.assets.bsu + blob.assets.bufferAccount + readCompaniesSummary(blob.assets.companies).wealthOther,
-          debt: myHouseDebt(blob.assets, monthKey) + nonMortgageDebt,
-        }, taxYearNow())
+      ? wealthTaxFor(blob.assets, nonMortgageDebt, spouseWealth(blob), taxYearNow(), monthKey, foreignTaxedWealth(blob.pension?.foreignPensions))
       : null,
-    recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]) })),
-    history: balanceHistory(blob),
+    balanceCheck: balanceCheck(blob, monthKey),
+    recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]), ...historyMarks(recorded, m) })),
+    history: balanceHistory(blob, recorded),
+    // Account type, deposits left and the tax-free room of an aksjesparekonto (Norway only).
+    portfolioAccount: (blob.region ?? 'no') === 'no' ? portfolioAccount(blob.assets, sanitizeHoldings(blob.holdings)) : null,
     // Imported positions as of the import date (not live prices); null with no import.
     holdings: holdingsSummary(blob),
   };
@@ -1752,7 +1912,8 @@ export function queryTransactions(blob: ExportPayload, q: TransactionQuery) {
     totalExpenses: Math.round(expenses),
     totalIncome: Math.round(income),
     expensesByCategory: Object.fromEntries(Object.entries(byCategory).map(([k, v]) => [k, Math.round(v)])),
-    transactions: matches.slice(0, limit),
+    // Bookkeeping of the bank sync, of no use to a reader.
+    transactions: matches.slice(0, limit).map(({ replacedPending: _r, ...tx }) => tx),
   };
 }
 
@@ -1769,6 +1930,7 @@ export function companyContext(blob: ExportPayload, monthKey = osloMonthKey()): 
     year: taxYearNow(),
     hoursPerDay: { ...DEFAULT_BILLING_CONFIG, ...blob.billingConfig }.hoursPerDay,
     ownGross: blob.employerSalaryOverride ?? activeGrossAnnual(blob, monthKey),
+    ownOtpLeftOut: ownOtpLeftOut(blob, monthKey),
     otpPct: blob.pension?.otpEmployerPct ?? 5,
     costConfig: { ...DEFAULT_EMPLOYER_COST_CONFIG, ...blob.employerCostConfig },
     holidayPayInSalary: isNo,
@@ -1777,7 +1939,8 @@ export function companyContext(blob: ExportPayload, monthKey = osloMonthKey()): 
 }
 
 /** The headline numbers of one model run, for current / simulated / baseline comparisons. */
-function companyNumbers(model: CompanyModel, ctx: CompanyContext, levers: CompanyLevers) {
+function companyNumbers(model: CompanyModel, ctx: CompanyContext, levers: CompanyWhatIf) {
+  const breakEven = breakEvenUtilization(model, ctx, levers);
   const r = calcCompany(model, ctx, levers);
   return {
     realCost: r.you.realCost,
@@ -1785,7 +1948,9 @@ function companyNumbers(model: CompanyModel, ctx: CompanyContext, levers: Compan
     share: r.you.share,
     billableHours: r.you.billableHours,
     breakEvenRate: r.you.breakEvenRate,
-    breakEvenUtilizationPct: breakEvenUtilization(model, ctx, levers)?.utilizationPct ?? null,
+    breakEvenUtilizationPct: breakEven?.utilizationPct ?? null,
+    // Only when the profit ends again further up (a commission that costs more than the hour brings in).
+    ...(breakEven?.maxUtilizationPct != null ? { breakEvenMaxUtilizationPct: breakEven.maxUtilizationPct } : {}),
     overheadPerBillableHour: r.overheadPerBillableHour,
     meanUtilizationPct: r.meanUtilizationPct,
     revenue: r.revenue,
@@ -1810,6 +1975,9 @@ function companyNumbers(model: CompanyModel, ctx: CompanyContext, levers: Compan
   };
 }
 type CompanyNumbers = ReturnType<typeof companyNumbers>;
+
+const severalRanges = (model: CompanyModel, ctx: CompanyContext): { severalRanges?: true } =>
+  (breakEvenUtilization(model, ctx)?.severalRanges ? { severalRanges: true } : {});
 
 function companyDelta(from: CompanyNumbers, to: CompanyNumbers) {
   return Object.fromEntries(Object.entries(to).map(([k, v]) => {
@@ -1848,7 +2016,7 @@ export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey
   const model = sanitizeCompanyModel(blob.companyModel);
   const ctx = companyContext(blob, monthKey);
   const result = calcCompany(model, ctx);
-  const now = companyNumbers(model, ctx, model.levers);
+  const now = companyNumbers(model, ctx, whatIfOf(model));
   const baseline = companyNumbers(model, ctx, NEUTRAL_LEVERS);
   const neutral = calcCompany(model, ctx, NEUTRAL_LEVERS);
   const y = youEconomics(model, ctx, result);
@@ -1885,8 +2053,17 @@ export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey
     // Ranges from the quick setup's guesses, and the guesses ranked by how much they move the fair salary.
     ranges: companyRanges(model, ctx),
     rangesUnavailable: rangesWhy(model),
-    // The levers at 0: the groups as saved. Delta is now minus baseline.
+    // The ready scenarios of "Hva om" with the operating result of each, and the one that is on (null: levers of your own).
+    scenario: activeScenario(model),
+    scenarios: companyScenarios(model, ctx).map((s) => {
+      if (s.key !== 'clientLoss') return s;
+      const { active: _active, ...clientLoss } = model.clientLoss ?? DEFAULT_CLIENT_LOSS;
+      return { ...s, clientLoss, ...(model.clientLoss ? {} : { exampleFields: true }) };
+    }),
+    // The levers at 0, no client loss and no new hire: the groups as saved. Delta is now minus baseline.
     vsBaseline: { baseline, delta: companyDelta(baseline, now) },
+    // "Ny ansettelse", when it is on.
+    ...(model.hire?.active ? { hire: companyHireSummary(model, ctx) } : {}),
     // Where the money goes, the guess guide and your pay against what you bring in (the page's money blocks).
     money: {
       equation: revenueEquation(result),
@@ -1916,8 +2093,73 @@ export function companyMarket(code: string, raw: unknown, modelYear: number) {
 
 export type CompanyGroupPatch = { id?: string; remove?: boolean } & CompanyGroupFields;
 export type CompanyCostLinePatch = { id?: string; remove?: boolean } & CompanyCostLineFields;
+/** The page's block "Penger på konto": the model's year month by month, with the scenario that is on, and the baseline beside it. */
+export function companyCashSummary(blob: ExportPayload, monthKey = osloMonthKey()) {
+  const model = sanitizeCompanyModel(blob.companyModel);
+  const ctx = companyContext(blob, monthKey);
+  const { opening, months, monthlyCosts, goal, missing, ...cash } = companyCash(model, ctx);
+  const baseline = companyCash(model, ctx, NEUTRAL_LEVERS);
+  const hired = hireInUse(model.hire, model.groups, ctx.year);
+  const other = openingOfOtherYear(model, ctx.year);
+  const openingYear = other ? undefined : model.cash?.openingYear;
+  return {
+    year: ctx.year,
+    scenario: activeScenario(model),
+    ...(hired ? { hire: { ...hired.hire, note: 'This new hire is in the months; view model hire has what it gives. change is then not kept + depreciation: its holiday pay, bonus and tax are paid the year after.' } } : {}),
+    fields: { ...cashFieldsOf(model, ctx.year), ...(openingYear !== undefined ? { openingYear } : {}) },
+    // The fields nobody has set: they are at the default.
+    defaultFields: CASH_KEYS.filter((k) => model.cash?.[k] === undefined || (k === 'opening' && other !== null)),
+    // Money entered for another 1 January: kept, not used.
+    ...(other ? { openingOtherYear: { ...other, note: `The stored opening is for 1 January ${other.year}, so it is not used and the account starts at 0. Ask the user for the money in the bank on 1 January ${ctx.year}, and set cash.opening.` } } : {}),
+    opening,
+    ...cash,
+    monthlyCosts: Math.round(monthlyCosts),
+    goal: Math.round(goal),
+    missing: Math.round(missing),
+    baseline: { lowest: baseline.lowest, change: baseline.change },
+    dueDates: cashDueDates(ctx.year),
+    months,
+    notes: 'kr, whole. The year before counts as the baseline, so what was unpaid on 1 January (clients, VAT, employer tax, holiday pay, bonus, tax, dividend) comes from it; with no scenario change = kept + depreciation. '
+      + `Estimates: all sales have 25 % VAT, ${VAT_COST_SHARE_PCT} % of other costs have VAT, holiday is 3 weeks in July, 1 in August and 1 in December, NAV refunds the month after. `
+      + 'salary has the pension and the tax withheld; commission is paid the month after the work. vat below 0 is money back. owed is what clients owe at the end of the month. '
+      + 'lowestInMonths = lowest balance / monthlyCosts; goal = bufferMonths x monthlyCosts; missing = what it takes to hold the goal. An overdraft and its interest are not included.',
+  };
+}
+
+/** "Ny ansettelse" as the page shows it, or why it does not count. For a hire that is on. */
+function companyHireSummary(model: CompanyModel, ctx: CompanyContext) {
+  const r = companyHireResult(model, ctx);
+  if (!r) {
+    const problem = hireProblem(model.hire, model.groups, ctx.year);
+    return {
+      inUse: false,
+      why: problem === 'year' ? `The hire is for ${model.hire?.year} and the model shows ${ctx.year}, so it is in no figure. If they work there now, raise the group's count; to plan a new one, set it again.`
+        : problem === 'group' ? `The group "${model.hire?.groupId}" is no delivery group in the model, so the hire is in no figure. Set another groupId.`
+          : 'count is 0, so the hire changes nothing.',
+    };
+  }
+  return {
+    inUse: true,
+    outlay: r.outlay,
+    payBack: r.payBack,
+    ebit: { withHire: r.ebit, without: r.ebitWithout, change: r.change },
+    nextYear: r.nextYear,
+    lowestBalance: { withHire: companyCash(model, ctx).lowest, without: companyCash(model, ctx, { ...whatIfOf(model), hire: undefined }).lowest },
+    notes: 'An estimate for the people in model.hire: pay (or commission) from the first day, the group\'s pay, rate and billable share, billing that rises evenly from 0 to full in rampMonths, and onceEach kr per person in the first month. '
+      + 'It is in every result but scenarios, vsBaseline.baseline, accountsMatch, money.guide and money.pay. In result it is the group __hire (count = FTE over the year) and the cost line __hire-once; neither is a stored row. '
+      + 'outlay = the most the company has paid out on them, before bonus and tax (null: never below 0); payBack = the first month from which they have paid for themselves, `after` months from the start (null: not in 36 months); '
+      + 'nextYear = what they give in the year after, before bonus. After December the same figures go on, without a client loss. Their holiday pay, bonus and tax are paid the year after, so this year\'s bank balance does not have them. '
+      + 'A guaranteed pay for people on commission is not included.',
+  };
+}
+
 export interface CompanySimulation {
+  /** As edit_company_model_rows action set_new_hire would set it. */
+  hire?: CompanyHireFields;
   levers?: Partial<CompanyLevers>;
+  /** As in edit_company_model: a ready scenario (its levers first, then `levers`), and the fields of "clientLoss". */
+  scenario?: CompanyScenarioKey;
+  clientLoss?: CompanySettingsFields['clientLoss'];
   /** Subcontractors billed on to clients; null = none. */
   resale?: { cost?: number; markupPct?: number } | null;
   depreciation?: number | null;
@@ -1955,7 +2197,7 @@ export function simulateCompany(blob: ExportPayload, sim: CompanySimulation, mon
       noFieldsOnRemove(fields, 'group');
       deleteCompanyGroup(scratch, { id });
     } else {
-      upsertCompanyGroup(scratch, { id: id ?? `sim-group-${i + 1}`, create: !id, ...fields });
+      upsertCompanyGroup(scratch, { id: id ?? `sim-group-${i + 1}`, create: !id, ...fields }, ctx);
     }
   });
   (sim.costs ?? []).forEach(({ id, remove, ...fields }, i) => {
@@ -1968,18 +2210,22 @@ export function simulateCompany(blob: ExportPayload, sim: CompanySimulation, mon
       upsertCompanyCostLine(scratch, { id: id ?? `sim-cost-${i + 1}`, create: !id, ...fields });
     }
   });
-  if (sim.levers) updateCompanySettings(scratch, { levers: sim.levers });
+  const { levers, scenario, clientLoss } = sim;
+  if (levers || scenario || clientLoss !== undefined) updateCompanySettings(scratch, { levers, scenario, clientLoss });
+  if (sim.hire) setCompanyHire(scratch, sim.hire);
   const money = { resale: sim.resale, depreciation: sim.depreciation, financeNet: sim.financeNet, payoutPct: sim.payoutPct };
   if (Object.values(money).some((v) => v !== undefined)) updateCompanySettings(scratch, money);
   const simulated = sanitizeCompanyModel(scratch.companyModel);
-  const before = companyNumbers(current, ctx, current.levers);
-  const after = companyNumbers(simulated, ctx, simulated.levers);
+  const [cashBefore, cashAfter] = [current, simulated].map((m) => companyCash(m, ctx).lowest);
+  const before = companyNumbers(current, ctx, whatIfOf(current));
+  const after = companyNumbers(simulated, ctx, whatIfOf(simulated));
   return {
     monthKey,
     saved: false,
-    current: before,
-    simulated: after,
-    delta: companyDelta(before, after),
+    // severalRanges as in get_company_model's breakEvenUtilization: only when true, and not a number, so not in delta.
+    current: { ...before, ...severalRanges(current, ctx), lowestBalance: cashBefore.balance, lowestBalanceMonth: cashBefore.month },
+    simulated: { ...after, ...severalRanges(simulated, ctx), lowestBalance: cashAfter.balance, lowestBalanceMonth: cashAfter.month },
+    delta: { ...companyDelta(before, after), lowestBalance: cashAfter.balance - cashBefore.balance },
     ranges: {
       current: companyRanges(current, ctx),
       simulated: companyRanges(simulated, ctx),
@@ -1987,6 +2233,7 @@ export function simulateCompany(blob: ExportPayload, sim: CompanySimulation, mon
       simulatedUnavailable: rangesWhy(simulated),
     },
     notes: RANGES_NOTE,
+    ...(simulated.hire?.active ? { hire: companyHireSummary(simulated, ctx) } : {}),
     simulatedModel: simulated,
   };
 }

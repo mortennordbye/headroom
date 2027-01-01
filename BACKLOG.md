@@ -4,51 +4,12 @@ Known gaps agreed to leave for later. Each entry says what, why it was deferred,
 unblock it, and where the code lives. When an item is finished, remove it. Shipped history lives
 in git and the CHANGELOG, not here.
 
-## Calculations and money figures
-
-- **Wealth tax simplifications.** Single-person bunnfradrag (no spousal doubling), the forecast
-  splits financial assets by today's shares-vs-other ratio, and Pengestrøm shows no wealth-tax
-  line. Documented in code. **Where**:
-  `calcWealthTax` in `src/lib/norwegianTax.ts`, `src/lib/forecastProjection.ts`.
-- **Spouses.** Married co-owners get a doubled bunnfradrag and can split rentefradrag freely; the
-  app models one person. **Unblock**: an issue covering a marital-status field. **Where**:
-  `src/lib/norwegianTax.ts`, `annualMortgageInterest` in `src/context/FinanceContext.tsx` and
-  `mcp/derive.ts`.
-- **OTP base, remaining gaps.** Bonuses and overtime are per-user settings and the scheme can
-  be linked to one job, but on-call is always counted, the § 5-5 annet ledd bokstav b variant
-  (last year's pay as the base) is not modelled, and the job link only narrows bonuses and
-  overtime, not fixed salary. Deferred to keep the overtime and job-link fix small. **Unblock**:
-  an issue deciding whether to expose on-call and a last-year base as plan options, and whether
-  the job link should narrow fixed pay (it would zero the base after a job change unless
-  relinked). **Where**: `otpCountedPay` and `otpPensionableIncome` in `src/lib/pension.ts`,
-  `src/pages/PensionPage.tsx`, `pensionSummary` in `mcp/derive.ts`.
-- **Not audited yet**: bank import and categorisation.
-
 ## Income and salary
 
-- **Consultant features.** Commission entries (`CommissionEntry` aggregated in `compByYear`), a
-  per-job billing rate with billed-hours snapshots, and a per-job stack in the Total comp chart
-  (`compByYear` aggregates globally). **Where**: `src/context/FinanceContext.tsx`,
-  `src/pages/SalaryPage.tsx`.
-- **Company model (Avansert employer cost): planned follow-ups.** PR 1 ships fixed pay, levers and
-  the one-year result, and the MCP tools are in. Next, each with its own plan picture first:
-  (1) commission pay per group, with a flag for what the % covers and full 12 % holiday pay;
-  (2) scenario presets on the levers and a key-client loss. **Why deferred**: split into PRs to
-  keep each one reviewable. **Unblock**: a plan picture approved for each. **Where**:
-  `src/lib/companyCost.ts`, `src/components/CompanyModelPanel.tsx`, `mcp/`.
-- **Company model: items left out of scope.** Monthly cash flow (holiday-pay month, bonus payout,
-  VAT and tax dates, invoiced vs paid, cash buffer, client debt), key person and new-hire ramp-up,
-  subcontractors, owner salary vs dividend, fixed-price project risk. **Why deferred**: they need
-  monthly timing or new group types; the model is one year. **Unblock**: a monthly projection in
-  `companyCost.ts`. **Where**: `src/lib/companyCost.ts`.
-- **2027 tax figures: check them against the final vote.** `TAX_PARAMS`, `PENSION_TAX_PARAMS`,
-  `WEALTH_TAX_PARAMS` and `CORPORATE_TAX_PCT` have 2027 entries from regjeringen.no "Skattesatser
-  2027" (the rates after the budget agreement). **Why deferred**: Stortinget votes on the 2027 tax
-  decisions on 2026-12-14, and on 2026-12-12 Skatteetaten's satser pages still showed 2026 only.
-  `FOLKETRYGD_PARAMS` has no 2027 entry: G and the garantipensjon change on 1 May 2027, so 2027
-  uses the 2026 figures until then. **Unblock**: Skatteetaten publishes the adopted 2027 satser
-  (compare each figure); NAV publishes G from 1 May 2027. **Where**: `src/lib/norwegianTax.ts`,
-  `src/lib/norwegianCalendar.ts`, `src/lib/folketrygd.ts`.
+- **2027 G and garantipensjon.** `FOLKETRYGD_PARAMS` has no 2027 entry, so 2027 uses the 2026
+  figures. **Why deferred**: G and the garantipensjon change on 1 May 2027 and are not set before
+  that. **Unblock**: NAV publishes the figures from 1 May 2027. **Where**:
+  `src/lib/folketrygd.ts`.
 
 ## Payslip importer
 
@@ -65,92 +26,38 @@ in git and the CHANGELOG, not here.
 
 ## Bank import
 
-- **Heuristics to tune.** The keyword table (`src/lib/categorize.ts`), transfer detection
-  (`src/lib/transfers.ts`), transfer-suggestion thresholds
-  (`src/lib/transferSuggestions.ts`, tuned on one dataset), envelope name hints (`NAME_HINTS` in
-  `src/lib/envelopes.ts`). Pending rows with amount drift (tips, forex) aren't matched to their
-  booked twin by design.
 - **Managed encryption key is co-located** with the data unless `EB_KEY_SECRET` is set
   out-of-band. **Where**: `server/bank.js`.
 - **Bank endpoints are unauthenticated** like the rest of the app on a no-auth deploy. **Where**:
   `server/index.js`.
-- **Legacy rows are unlabeled.** Transactions imported before multi-account support have no
-  `account`/`bank` and can't be back-attributed. Likewise, rows synced before account numbers
-  were captured have no `accountNumber`/`counterpartyAccountNumber`, so own-account transfer
-  matching only covers rows the bank returns again (sync window). **Unblock**: a one-off full
-  re-fetch within the bank's history limit. **Where**: `server/bank.js` (`fetchMappedTransactions`
-  window), `src/lib/transfers.ts`.
 
 ## Budget and savings UI
 
-- **Outlays: no partial refund.** An outlay is open or refunded as a whole. When the employer
-  refuses part of it, the user sets the row back to «Vanlig» (or splits it by hand into two rows).
-  **Why deferred**: v1 of outlays keeps one refunded mark per row. **Unblock**: a refunded amount
-  on the mark (`outlayRefund.amount`), with the open remainder in the box and in
-  `outlayAdjustedIncomes`. A payslip refund line smaller than the outlay it pays back is not
-  matched either; it shows as a line without a match. **Where**: `src/lib/outlays.ts`
-  (`matchPayslipRefunds`), `src/components/OutlayBox.tsx`.
 - **Only Tripletex payslips close outlays.** A Tripletex import reads the «Ansattutlegg» lines
   and marks the matched outlays refunded; the Visma parser reads no refund lines
   (`reimbursements: null`), so those months keep the hand-marked flow. **Why deferred**: no Visma
   sample with refund lines. **Unblock**: such a sample. **Where**:
   `src/lib/payslip/parseVismaPayslip.ts`.
 
-- **`BudgetPage.tsx` is still about 1,200 lines.** The transaction log moved to
-  `src/pages/budget/TransactionLog.tsx`; the fixed-expenses card (`renderGroup`) and the savings
-  card (`renderSavings`) are the next candidates. **Why deferred**: they share the expense and
-  saving dialogs, the delete confirm, the read-only past-month state and the envelope figures with
-  the page, so a split needs many props and was kept out of the log change. **Unblock**: decide
-  whether those cards should read `useFinance()` themselves and own their dialogs. **Where**:
-  `renderGroup` and `renderSavings` in `src/pages/BudgetPage.tsx`.
 - **`SavingsAllocationPanel` is the one place that writes both `savings` and `fixedExpenses`.**
   Correct, but the likeliest spot for a future regression. **Where**: `createExpenses` in
   `src/components/SavingsAllocationPanel.tsx`.
 - **The savings target shrinks as you automate, by construction** (it's a share of the
   uncommitted residual). Surfaced in the panel rather than changed. **Where**:
   `calcRecommendations` in `src/lib/calculations.ts`.
-- **Rows without a counterparty number still match savings by name only.** A saving with an
-  account number takes every bank-synced row to that account, whatever its amount or text
-  (`savingsMatch.ts`). Rows with no `counterpartyAccountNumber` (manual rows, and bank rows synced
-  before #358) and savings with no account number still use the strict name match, so its misses
-  stay there: drift over 1 %, a saving split over several transfers or several savings in one, a
-  'rest' or percent figure that differs from what was sent, a destination text that isn't the
-  saving's name. Such a row counts as spending and the saving as planned. **Why deferred**: a
-  looser name match lets bill payments claim a saving. **Unblock**: backfill the counterparty
-  number on older synced rows (a re-fetch, if the bank still serves them), and an account field on
-  manual rows. **Where**: `src/lib/savingsMatch.ts`, `server/bank.js`.
-
-## Balances, history and provenance
-
-- **History before debt historization is equity-only**, and history months stored only as a total
-  aren't split by co-owner share. Can be hand-corrected in the History manager. **Where**:
-  `netWorthSeriesFrom` in `src/lib/netWorth.ts`, `src/lib/ownership.ts`.
 
 ## Housing
 
-- **A declined or short catch-up can still make prompt order move a loan by tens of kroner.** Full
-  catch-ups now give the same balance in any order. When an earlier prompt was declined (or paid
-  less than the interest), the months it left uncharged come before months it did charge, and the
-  later prompt charges them on today's balance, which already holds the earlier prompt's later
-  payments, instead of on the balance in that month. **Why deferred**: the runner keeps only the
-  current balance, so the balance in a past month isn't known. **What would unblock**: a per-loan
-  balance by month (or the payment history) the runner can rewind to. **Where**:
-  `computeAutomationPostings` in `src/lib/automation.ts`.
-- **Loan modelling.** Annuity only (no serial loans), annual-granularity amortization (no bank
-  schedule import), no rate-change history. **Where**: `src/lib/calculations.ts`.
-- **Residence history isn't linked to the current home**, and Kjøpe & selge doesn't write the move
-  into history. **Where**: `src/context/FinanceContext.tsx`, `src/lib/property.ts`,
-  `src/pages/BoligPage.tsx`.
-- **Sekundærbolig tax model is simplified** (no Airbnb regime, no owner-occupied rental rule, no
-  household formuesskatt, no loss benefit, no botid exemption). **Where**: `src/lib/secondHome.ts`.
+- **Import of a bank's payment schedule (nedbetalingsplan).** The loan's schedule is worked out from
+  balance, rate and term; the bank's own rows (dates, fees, rounding) cannot be read in.
+  **Why deferred**: no sample file, so the format (CSV, PDF, columns) is not known.
+  **Unblock**: one sample schedule from a bank, with the figures changed. **Where**: the schedule
+  is `calcAmortizationSchedule` in `src/lib/calculations.ts`; a parser would go beside
+  `src/lib/holdings/`.
 - **Market data, phases 2 and 3.** Listing search/compare tools, more filters, watch status, price
   history, Entur transit distance; then market stats and a wait-or-switch Forecast scenario.
   **Unblock**: phase 1 accepted. **Where**: `mcp/areas/market.ts`, `server/market.js`,
   `src/pages/bolig/MarketPanel.tsx`.
-
-## Pension
-
-- **Foreign pension / IRA / 401k** buckets for users who worked abroad.
 
 ## Holdings import
 
@@ -158,36 +65,6 @@ in git and the CHANGELOG, not here.
   **Unblock**: a sample export from another broker, then a parser that returns a
   `HoldingsImport`. **Where**: `src/lib/holdings/model.ts`,
   `src/components/holdings/HoldingsImportModal.tsx`.
-
-## AI assistant (MCP)
-
-- **Data the MCP does not return.** Found while helping with a holiday-pay and a self-employment
-  question. Each gap made the assistant guess or ask:
-  (1) without a holdings import, `get_assets` view `summary` gives the portfolio value and gain, but not
-  the account type (ASK or plain depot) or the deposits, so the tax-free ASK withdrawal room is a
-  guess (with an import, `get_assets` view `holdings` has them, and `import_data` action `holdings` takes the Nordnet CSV
-  exports);
-  (2) the write tools do not cover all of what the UI can do. The budget core (savings transfers,
-  fixed-expense loan links and match, transaction segments, one-month saving adjustments and the
-  savings plan rows) and the Salary page (jobs, salary, bonus, overtime and hours rows, tax card,
-  payday, payslips), the Pension page (`edit_pension`), the savings plan's two buttons
-  (`monthly_work` actions `create_plan_transfers`, `sync_plan_amounts`), the Bolig page (housing mode, current-loan
-  fields, sale and bridge-loan costs, capacity overrides), goals (account link, clearing deadline
-  and notes), the BSU used mark, the history manager (backfill, correct, delete, clear), the
-  settings that change a number (region, flat tax rate, automation switch, language, display
-  currency, growth and savings assumptions, employer-cost settings and salary override, forecast
-  scenarios), the holdings CSV import (`import_data` action `holdings`), residences, second-home scenarios, the
-  borrowing-check inputs, transaction templates, the transaction log's bulk actions, removing an
-  old account's rows and disconnecting a bank have tools now. Left out on purpose: the password on
-  or off, wiping all data, restoring a backup and pure screen state. The goal is parity: every edit
-  the UI can make has an MCP tool.
-  Reads now also return the salary history for every year, a budget month's can-spend and each
-  fixed expense's posting status, the asset projection, forecast scenario B, bands and FIRE, and
-  the whole bank sync log.
-  **Why deferred**: each needs its own small change.
-  **Unblock**: (1) needs a way to enter the account type and deposits by hand; (2) is a check of
-  each other UI edit dialog against the area tools in `mcp/areas/`, with tests. **Where**: `holdingsSummary`
-  in `mcp/derive.ts`, `mcp/areas/`, `src/context/FinanceContext.tsx`.
 
 ## Tooling and infrastructure
 
@@ -197,12 +74,8 @@ in git and the CHANGELOG, not here.
   and `electron-winstaller` → `temp` → `rimraf` 2, all under electron-builder 26. glob 7 has no
   patched release and those callers use its callback API, so an override would break packaging.
   Build tooling only, never shipped. The root is clean since workbox-build's glob is overridden to
-  14. **Unblock**: electron-builder 27 leaves alpha; take it and re-run `npm audit --prefix desktop`.
+  15. **Unblock**: electron-builder 27 leaves alpha; take it and re-run `npm audit --prefix desktop`.
   **Where**: `desktop/package.json` (`overrides`), `desktop/package-lock.json`.
-- **MCP generic `set_field` / `describe_field`.** Needs the default `assets`/`loan`/`pension`/
-  `homeowner`/`transition`/`fixedExpenses` constants moved into `src/lib`, and a type check for the
-  ~20 weakly guarded registry keys. **Where**: `src/lib/payloadRegistry.ts`,
-  `src/context/FinanceContext.tsx`, `mcp/tools/write.ts`.
 
 ## Desktop app
 

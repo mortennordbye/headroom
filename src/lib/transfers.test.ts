@@ -21,6 +21,13 @@ describe('findInternalTransferIds', () => {
     expect(findInternalTransferIds([out, inn]).size).toBe(0);
   });
 
+  it('matches the same amount in one other currency, booked at two rates', () => {
+    const fx = { originalAmount: 100, originalCurrency: 'EUR' };
+    const out = tx({ id: 'e1', account: 'A', amount: 1050, ...fx });
+    expect(findInternalTransferIds([out, tx({ id: 'i1', account: 'B', kind: 'income', amount: 1062.5, date: '2026-07-06', ...fx })]).size).toBe(2);
+    expect(findInternalTransferIds([out, tx({ id: 'i1', account: 'B', kind: 'income', amount: 700, ...fx, originalCurrency: 'USD' })]).size).toBe(0);
+  });
+
   it('ignores amounts that differ', () => {
     const out = tx({ id: 'e1', account: 'A', kind: 'expense', amount: 5000 });
     const inn = tx({ id: 'i1', account: 'B', kind: 'income', amount: 5001 });

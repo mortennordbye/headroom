@@ -24,7 +24,7 @@ function Box({ data, selected }: NodeProps<BoxNode>) {
       <div className="flex items-center gap-1.5 min-w-0">
         <Icon size={13} strokeWidth={1.75} aria-hidden className="shrink-0" style={{ color: data.kind === 'company' ? 'var(--brass)' : 'var(--accent)' }} />
         <span className="text-[13px] font-medium truncate" style={{ color: 'var(--text-1)' }}>{data.name}</span>
-        {data.tag && <span className="ml-auto text-[10px] font-medium px-1 rounded shrink-0" style={{ background: 'var(--surface-5)', color: 'var(--text-3)' }}>{data.tag}</span>}
+        {data.tag && <span className="ml-auto text-[10px] font-medium px-1 rounded shrink-0" style={{ background: 'var(--surface-5)', color: 'var(--text-2)' }}>{data.tag}</span>}
       </div>
       {data.sub && <div className="text-[11px] font-mono mt-1 truncate" style={{ color: 'var(--text-3)' }}>{data.sub}</div>}
       {data.source && <Handle type="source" position={Position.Bottom} />}

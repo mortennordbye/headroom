@@ -35,3 +35,24 @@ export function normalizeMatchText(raw: string | undefined): string {
 export function buildMatchHaystack(merchant?: string, description?: string): string {
   return ` ${normalizeMatchText(`${merchant ?? ''} ${description ?? ''}`)} `;
 }
+
+/** Lowercased text without accents, ø as o and æ as ae: banks write both "elkjøp" and "elkjop". */
+export function foldNordic(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').replace(/æ/g, 'ae');
+}
+
+/**
+ * One pattern for a list of keywords, tested on `foldNordic` text. A keyword is a
+ * whole word ('rema' is not in "krematoriet"); `*` at an end leaves that end open
+ * ('*apotek*' is in "vitusapotek"). A digit may follow a word that ends in a
+ * letter ("rema1000", "vy123"), and come before one of four letters or more
+ * ("14.02kiwi"; a shorter word is often a part of a reference code).
+ */
+export function keywordPattern(keywords: string[]): RegExp {
+  return new RegExp(keywords.map((kw) => {
+    const word = kw.replace(/^\*|\*$/g, '').replace(/[.+*?^${}()|[\]\\]/g, '\\$&');
+    const start = kw.startsWith('*') ? '' : word.length > 3 ? '(?:^|[^a-z])' : '(?:^|[^a-z0-9])';
+    const end = kw.endsWith('*') ? '' : /\d$/.test(word) ? '(?![a-z0-9])' : '(?![a-z])';
+    return start + word + end;
+  }).join('|'));
+}

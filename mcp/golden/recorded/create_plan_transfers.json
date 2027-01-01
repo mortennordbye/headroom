@@ -17,8 +17,8 @@
         "allocationId": "a1",
         "destinationKind": "portfolio",
         "mode": "percent",
-        "amount": 3848,
-        "percent": 15.0014
+        "amount": 3851,
+        "percent": 14.999
       },
       {
         "id": "<new-2>",
@@ -28,8 +28,8 @@
         "destinationKind": "savingsAccount",
         "savingsAccountId": "s1",
         "mode": "percent",
-        "amount": 2565,
-        "percent": 9.9996
+        "amount": 2568,
+        "percent": 10.0019
       }
     ],
     "undo": "undo_change with rev <rev+1>"
@@ -56,9 +56,9 @@
         {
           "id": "<new-1>",
           "name": "Aksjer og fond",
-          "amount": 3848,
+          "amount": 3851,
           "mode": "percent",
-          "percent": 15.0014,
+          "percent": 14.999,
           "destinationKind": "portfolio",
           "lastPostedMonth": "2026-12",
           "allocationId": "a1"
@@ -66,9 +66,9 @@
         {
           "id": "<new-2>",
           "name": "Sparekonto: Rainy day",
-          "amount": 2565,
+          "amount": 2568,
           "mode": "percent",
-          "percent": 9.9996,
+          "percent": 10.0019,
           "destinationKind": "savingsAccount",
           "savingsAccountId": "s1",
           "lastPostedMonth": "2026-12",

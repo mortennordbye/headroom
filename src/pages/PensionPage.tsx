@@ -4,9 +4,10 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { Briefcase, TrendingUp, Lock, Calculator, Landmark } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, calcActiveGrossAnnual, DEFAULT_PENSION, type Pension } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
-import { calcPensionIncomeTax, calcTaxByRegion, ipsMaxDeduction, rentefradragRatePct, taxYearNow } from '../lib/norwegianTax';
+import { ipsMaxDeduction, rentefradragRatePct, taxYearNow } from '../lib/norwegianTax';
 import { budgetTax } from '../lib/netIncome';
 import { projectBeholdning, estimateBeholdning, annualFolketrygdPension } from '../lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../lib/afp';
@@ -20,14 +21,16 @@ import { NumberRow } from '../components/ui/NumberRow';
 import { SliderRow } from '../components/ui/SliderRow';
 import { ToggleRow } from '../components/ui/ToggleRow';
 import { provenanceOf } from '../lib/provenance';
-import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpProjectedPensionableIncome, otpSchemeFor, privatePensionBalance, projectPensionWealth, type OtpBaseScheme } from '../lib/pension';
+import { otpAnnualContribution as otpContribution, otpCountedPay, otpFixedPay, otpPayBasis, otpPotBalance, otpProjectedPensionableIncome, otpSchemeFor, otpYearBase, privatePensionBalance, projectPensionWealth, type OtpBaseScheme } from '../lib/pension';
 import { changeOtpScheme, switchAutoPostOn, OTP_RECORD_KEYS } from '../lib/pensionAccrual';
 import { latestInflationPct } from '../lib/inflation';
-import { retirementIncomeInTodaysKroner } from '../lib/retirementIncome';
+import { retirementIncomeInTodaysKroner, retirementIncomeTax } from '../lib/retirementIncome';
+import { foreignAccountsBalance, foreignPayouts, readForeignPensions } from '../lib/foreignPension';
 import { currentMonthKey } from '../lib/date';
 import { formatAxisInt } from '../lib/format';
 import { useBalanceHistory } from '../hooks/useBalanceHistory';
 import ChartTooltip from '../components/ChartTooltip';
+import ForeignPensionCard from '../components/ForeignPensionCard';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
 import { intlLocale } from '../i18n/locale';
 
@@ -35,9 +38,9 @@ const PensionHistoryChart = lazy(() => import('../components/charts/PensionHisto
 
 // One row of the "pension income at withdrawal" breakdown.
 const LineRow: React.FC<{ label: string; value: string; strong?: boolean; muted?: boolean; accent?: boolean }> = ({ label, value, strong, muted, accent }) => (
-  <div className="flex items-center justify-between">
+  <div className="flex items-center justify-between gap-3">
     <span style={{ color: muted ? 'var(--text-3)' : 'var(--text-2)', fontWeight: strong ? 600 : 400 }}>{label}</span>
-    <span className="font-mono" style={{ color: accent ? 'var(--positive)' : muted ? 'var(--text-3)' : 'var(--text-1)', fontWeight: strong ? 600 : 400 }}>{value}</span>
+    <span className="font-mono whitespace-nowrap" style={{ color: accent ? 'var(--positive)' : muted ? 'var(--text-3)' : 'var(--text-1)', fontWeight: strong ? 600 : 400 }}>{value}</span>
   </div>
 );
 
@@ -52,7 +55,7 @@ const AutoPostToggle: React.FC<{
   lastPostedMonth?: string;
   blockedReason: string | null;
 }> = ({ label, checked, onChange, monthly, lastPostedMonth, blockedReason }) => {
-  const { t, formatCurrency, automationEnabled } = useFinance();
+  const { t, formatCurrencyShort: formatCurrency, automationEnabled } = useFinance();
   const pa = t.pensionAutomation;
   const detail = !checked ? undefined
     : !automationEnabled ? pa.masterOff
@@ -73,12 +76,13 @@ const AutoPostToggle: React.FC<{
 };
 
 const PensionPage: React.FC = () => {
-  const { t, touched, pension: livePension, updatePension, salaries, jobs, bonuses, overtime, formatCurrency, restorePensionAssumptionDefaults, region, customTaxRatePct, profile, inflation, lang, holidaySurplusFor, annualMortgageInterest, bsuTaxCredit } = useFinance();
+  const { t, touched, pension: livePension, updatePension, salaries, jobs, bonuses, overtime, formatCurrencyShort: formatCurrency, restorePensionAssumptionDefaults, region, customTaxRatePct, profile, inflation, lang, holidaySurplusFor, fullYearMortgageInterest, bsuTaxCredit } = useFinance();
   const pa = t.pensionAutomation;
   const reduced = useReducedMotion();
 
   // Time machine: when viewing a past month, render that month's pension snapshot (read-only).
   const hist = useBalanceHistory();
+  const { fmtPct } = usePct();
   const pension = hist.snapshot?.pension ?? livePension;
 
   const currentYear = new Date().getFullYear();
@@ -100,8 +104,9 @@ const PensionPage: React.FC = () => {
     [salaries, jobs, asOfMonth],
   );
 
-  // OTP base: the fixed pay above, plus the year's bonuses and overtime the scheme
-  // counts (from its job, when one is linked). The projection uses a recurring
+  // OTP base: the fixed pay above (with on-call when the scheme counts it), plus the
+  // year's bonuses and overtime the scheme counts (from its job, when one is linked),
+  // or last year's pay when the plan uses that. The projection uses a recurring
   // estimate instead (last year's, no signing bonus), and the monthly auto-post
   // moves the fixed part each month.
   const otpPct = pension.otpEmployerPct + pension.otpEmployeePct;
@@ -109,18 +114,29 @@ const PensionPage: React.FC = () => {
   // A job link that names no current job reads as unset (every job's pay).
   const otpScheme = useMemo(() => otpSchemeFor(pension, jobs), [pension, jobs]);
   const otpCounted = useMemo(() => otpCountedPay(bonuses, overtime, otpScheme), [bonuses, overtime, otpScheme]);
+  const otpPay = useMemo(() => ({ salaries, jobs, bonuses, overtime }), [salaries, jobs, bonuses, overtime]);
+  const otpYear = useMemo(() => otpYearBase(otpPay, otpScheme, asOfMonth), [otpPay, otpScheme, asOfMonth]);
   // A change to which pay counts applies from the next unposted month on, so
   // the auto-post record is rebased with it (see changeOtpScheme).
   const changeScheme = (patch: OtpBaseScheme) => {
-    const next = changeOtpScheme(livePension, patch, calcActiveGrossAnnual(salaries, jobs, today), bonuses, overtime, jobs, today);
+    const next = changeOtpScheme(livePension, patch, otpPayBasis(otpPay, today), bonuses, overtime, jobs, today);
     for (const key of Object.keys(patch) as (keyof OtpBaseScheme)[]) updatePension(key, next[key]);
     for (const key of OTP_RECORD_KEYS) if (next[key] !== livePension[key]) updatePension(key, next[key]);
   };
-  const otpAnnualContribution = otpContribution(
-    otpPensionableIncome(pensionableIncome, otpCounted, asOfYear), otpPct, taxYearNow());
+  const otpAnnualContribution = otpContribution(otpYear.base, otpPct, taxYearNow());
   const otpProjectedContribution = otpContribution(
-    otpProjectedPensionableIncome(pensionableIncome, otpCounted, asOfYear), otpPct, taxYearNow());
-  const otpFixedMonthly = otpContribution(pensionableIncome, otpPct, taxYearNow()) / 12;
+    otpProjectedPensionableIncome(otpFixedPay(salaries, jobs, otpScheme, asOfMonth), otpCounted, asOfYear), otpPct, taxYearNow());
+  const otpFixedMonthly = otpContribution(otpYear.fixed, otpPct, taxYearNow()) / 12;
+  const otpNoteParts = [
+    ...(pension.otpIncludesOnCall !== false ? [t.pensionPage.otpNoteOnCall] : []),
+    ...(pension.otpIncludesBonuses === true ? [t.pensionPage.otpNoteBonuses] : []),
+    ...(pension.otpIncludesOvertime === true ? [t.pensionPage.otpNoteOvertime] : []),
+  ];
+  const otpNoteGross = otpYear.lastYearJobs.used.length > 0 ? t.pensionPage.otpNoteGrossLastYear : t.pensionPage.otpNoteGross;
+  const otpNoteBase = otpNoteParts.length > 0
+    ? `${otpNoteGross} (${t.pensionPage.otpNoteIncl} ${new Intl.ListFormat(intlLocale(lang), { type: 'conjunction' }).format(otpNoteParts)})`
+    : otpNoteGross;
+  const otpMissingLastYear = otpYear.lastYearJobs.missing.map(id => jobs.find(j => j.id === id)?.employer || t.pensionPage.otpJobUnknown);
   const ipsAnnualContribution = Math.min(pension.ipsAnnualContribution, ipsMaxDeduction(asOfYear));
   // IPS lowers alminnelig inntekt, taxed at the alminnelig rate in Norway. Under the generic
   // region there's no fixed rate, so the saving is the user's own marginal rate.
@@ -137,10 +153,12 @@ const PensionPage: React.FC = () => {
     ipsGrowthRate: pension.ipsGrowthRate,
     yearsToRetire,
     startYear: currentYear,
+    foreign: pension,
   }), [pension, yearsToRetire, otpProjectedContribution, ipsAnnualContribution, currentYear]);
 
   const atRetirement = projection.length > 0 ? projection[projection.length - 1] : null;
   const totalNow = privatePensionBalance(pension);
+  const foreignNow = foreignAccountsBalance(pension.foreignPensions);
   const totalAtRetire = atRetirement?.total ?? totalNow;
 
   // Folketrygd (state pension) — engine in src/lib/folketrygd.ts. Uses the user's
@@ -173,6 +191,7 @@ const PensionPage: React.FC = () => {
   // Forecast page uses) over the years to retirement. Net drawdown taxes the
   // whole stream with the pension-income rules.
   const inflationPct = latestInflationPct(inflation);
+  const foreign = foreignPayouts(pension, currentYear, inflationPct);
   const income = retirementIncomeInTodaysKroner({
     folketrygdAnnual: folketrygd.annual,
     afpAnnual,
@@ -180,20 +199,19 @@ const PensionPage: React.FC = () => {
     ipsAnnualPayout: (atRetirement?.ips ?? pension.ipsBalance) / payoutYears,
     yearsToRetire,
     inflationPct,
+    foreign,
   });
   const grossPensionAnnual = income.gross;
-  const pensionTax = region === 'no'
-    ? calcPensionIncomeTax(grossPensionAnnual, taxYearNow())
-    : calcTaxByRegion(grossPensionAnnual, region, customTaxRatePct, 0, 0, 0, taxYearNow());
-  const netPensionAnnual = pensionTax.netAnnual;
+  const pensionTax = retirementIncomeTax(grossPensionAnnual, foreign, region, customTaxRatePct, taxYearNow());
+  const netPensionAnnual = pensionTax.net;
   const netPensionMonthly = netPensionAnnual / 12;
 
   // Replacement ratio vs current net salary.
   // Holiday pay above salary is part of today's taxed income, as in the budget.
   const holidaySurplus = pensionableIncome > 0 ? holidaySurplusFor(Number(asOfMonth.slice(0, 4))) : 0;
-  // Taxed with the viewed month's year and the budget's deductions, as the budget's net for that month.
+  // Taxed with the viewed month's year and the budget's deductions, with a normal year's mortgage interest.
   const currentNetAnnual = budgetTax(
-    { region, customTaxRatePct, ipsAnnualContribution, annualMortgageInterest, bsuCredit: bsuTaxCredit },
+    { region, customTaxRatePct, ipsAnnualContribution, annualMortgageInterest: fullYearMortgageInterest, bsuCredit: bsuTaxCredit },
     pensionableIncome + holidaySurplus, asOfYear,
   ).netAnnual;
   const replacementPct = currentNetAnnual > 0 ? (netPensionAnnual / currentNetAnnual) * 100 : 0;
@@ -217,19 +235,29 @@ const PensionPage: React.FC = () => {
         </p>
       </header>
 
+      {/* Without a birth year the page can work out nothing, so it asks for it first. */}
+      {!hasBirthYear && hist.isLive && (
+        <Card padding="lg" glow="accent">
+          <p className="text-[14px] mb-4" style={{ color: 'var(--text-1)' }}>{t.pensionPage.birthYearFirst}</p>
+          <div className="max-w-[260px]">
+            <NumberRow label={t.birthYear} value={pension.birthYear} onCommit={(v) => updatePension('birthYear', v)} suffix="" />
+          </div>
+        </Card>
+      )}
+
       {/* Summary tiles */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
         <SummaryTile
           label={t.pensionWealth}
           value={formatCurrency(totalNow)}
-          sub={`OTP ${formatCurrency(pension.otpBalance)} · IPS ${formatCurrency(pension.ipsBalance)}${(pension.pkbBalance ?? 0) > 0 ? ` · ${t.pkbShort} ${formatCurrency(pension.pkbBalance ?? 0)}` : ''}`}
+          sub={`OTP ${formatCurrency(pension.otpBalance)} · IPS ${formatCurrency(pension.ipsBalance)}${(pension.pkbBalance ?? 0) > 0 ? ` · ${t.pkbShort} ${formatCurrency(pension.pkbBalance ?? 0)}` : ''}${foreignNow > 0 ? ` · ${t.foreignPension.short} ${formatCurrency(foreignNow)}` : ''}`}
         />
         <SummaryTile
           label={t.pensionAtRetirement}
           value={hasBirthYear ? formatCurrency(totalAtRetire) : '—'}
           sub={hasBirthYear
             ? `${yearsToRetire} ${t.yearsToRetirement}`
-            : t.setBirthYearHint}
+            : ''}
           color="var(--violet)"
         />
         <SummaryTile
@@ -245,17 +273,16 @@ const PensionPage: React.FC = () => {
         />
       </div>
 
+      {hasBirthYear && (<>
       {/* Projection chart */}
       <Card padding="lg">
         <div className="flex items-center gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <TrendingUp size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-          <SectionLabel>{t.pensionPage.pensionWealthOverTime}</SectionLabel>
+          <SectionLabel as="h2">{t.pensionPage.pensionWealthOverTime}</SectionLabel>
         </div>
         {projection.length < 2 ? (
           <div className="h-[300px] grid place-items-center text-[13px]" style={{ color: 'var(--text-3)' }}>
-            {hasBirthYear
-              ? t.pensionPage.alreadyAtRetirementAge
-              : t.setBirthYearHint}
+            {t.pensionPage.alreadyAtRetirementAge}
           </div>
         ) : (
           <>
@@ -278,12 +305,14 @@ const PensionPage: React.FC = () => {
                   <Tooltip content={<ChartTooltip />} />
                   <Area isAnimationActive={!reduced} type="monotone" dataKey="ips" stackId="1" name="IPS" stroke={CHART.teal} fill="url(#ipsGrad)" />
                   <Area isAnimationActive={!reduced} type="monotone" dataKey="otp" stackId="1" name="OTP" stroke={CHART.forestLight} fill="url(#otpGrad)" />
+                  {foreignNow > 0 && <Area isAnimationActive={!reduced} type="monotone" dataKey="foreign" stackId="1" name={t.foreignPension.short} stroke={CHART.slate} fill={CHART.slate} fillOpacity={0.85} />}
                 </AreaChart>
               </ResponsiveContainer>
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] mt-3" style={{ color: 'var(--text-2)' }}>
               <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: CHART.forestLight }} />OTP</div>
               <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: CHART.teal }} />IPS</div>
+              {foreignNow > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: CHART.slate }} />{t.foreignPension.short}</div>}
             </div>
           </>
         )}
@@ -293,39 +322,43 @@ const PensionPage: React.FC = () => {
       <Card padding="lg">
         <div className="flex items-center gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <Landmark size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-          <SectionLabel>{t.pensionPage.incomeAtRetirement}</SectionLabel>
+          <SectionLabel as="h2">{t.pensionPage.incomeAtRetirement}</SectionLabel>
         </div>
-        {hasBirthYear ? (
-          <>
-            <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2 text-[13px]">
-              <div className="space-y-2">
-                <LineRow label={t.pensionPage.folketrygdLifelong} value={`${formatCurrency(folketrygd.annual)}/${t.pensionPage.yrUnit}`} />
-                {pension.afpEligible && (
-                  <LineRow label={t.pensionPage.afpLifelong} value={`${formatCurrency(afpAnnual)}/${t.pensionPage.yrUnit}`} />
-                )}
-                <LineRow label={`OTP · ${payoutYears} ${t.pensionPage.yrUnit}`} value={`${formatCurrency(income.otp)}/${t.pensionPage.yrUnit}`} />
-                <LineRow label={`IPS · ${payoutYears} ${t.pensionPage.yrUnit}`} value={`${formatCurrency(income.ips)}/${t.pensionPage.yrUnit}`} />
-              </div>
-              <div className="space-y-2 md:border-l md:pl-8" style={{ borderColor: 'var(--border)' }}>
-                <LineRow label={t.pensionPage.grossPerYear} value={formatCurrency(grossPensionAnnual)} strong />
-                <LineRow label={t.pensionPage.taxDrawdown} value={`− ${formatCurrency(pensionTax.totalTax)}`} muted />
-                <LineRow label={t.pensionPage.netPerYear} value={formatCurrency(netPensionAnnual)} strong accent />
-              </div>
-            </div>
-            <div className="mt-5 grid grid-cols-2 gap-3">
-              <SummaryTile label={t.pensionPage.netPerMonthLabel} value={formatCurrency(netPensionMonthly)} sub={t.pensionPage.inTodaysKroner} color="var(--positive)" />
-              <SummaryTile
-                label={t.pensionPage.replacementRatio}
-                value={`${Math.round(replacementPct)} %`}
-                sub={t.pensionPage.inTodaysKroner}
+        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2 text-[13px]">
+          <div className="space-y-2">
+            <LineRow label={t.pensionPage.folketrygdLifelong} value={`${formatCurrency(folketrygd.annual)}/${t.pensionPage.yrUnit}`} />
+            {pension.afpEligible && (
+              <LineRow label={t.pensionPage.afpLifelong} value={`${formatCurrency(afpAnnual)}/${t.pensionPage.yrUnit}`} />
+            )}
+            <LineRow label={`OTP · ${payoutYears} ${t.pensionPage.yrUnit}`} value={`${formatCurrency(income.otp)}/${t.pensionPage.yrUnit}`} />
+            <LineRow label={`IPS · ${payoutYears} ${t.pensionPage.yrUnit}`} value={`${formatCurrency(income.ips)}/${t.pensionPage.yrUnit}`} />
+            {foreign.map(f => (
+              <LineRow
+                key={f.id}
+                label={f.status === 'later' ? t.foreignPension.laterRow.replace('{age}', String(f.startAge)).replace('{name}', () => f.name)
+                  : f.status === 'ended' ? t.foreignPension.endedRow.replace('{age}', String(f.endAge)).replace('{name}', () => f.name) : f.name}
+                value={`${formatCurrency(f.annual)}/${t.pensionPage.yrUnit}`}
+                muted={f.status !== 'paid'}
               />
-            </div>
-            <p className="mt-4 text-[11px]" style={{ color: 'var(--text-3)' }}>{t.pensionPage.folketrygdNote.replace('{inflation}', () => inflationPct.toLocaleString(intlLocale(lang)))}</p>
-          </>
-        ) : (
-          <div className="h-[120px] grid place-items-center text-[13px]" style={{ color: 'var(--text-3)' }}>{t.setBirthYearHint}</div>
-        )}
+            ))}
+          </div>
+          <div className="space-y-2 md:border-l md:pl-8" style={{ borderColor: 'var(--border)' }}>
+            <LineRow label={t.pensionPage.grossPerYear} value={formatCurrency(grossPensionAnnual)} strong />
+            <LineRow label={t.pensionPage.taxDrawdown} value={`− ${formatCurrency(pensionTax.tax)}`} muted />
+            <LineRow label={t.pensionPage.netPerYear} value={formatCurrency(netPensionAnnual)} strong accent />
+          </div>
+        </div>
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <SummaryTile label={t.pensionPage.netPerMonthLabel} value={formatCurrency(netPensionMonthly)} sub={t.pensionPage.inTodaysKroner} color="var(--positive)" />
+          <SummaryTile
+            label={t.pensionPage.replacementRatio}
+            value={fmtPct(replacementPct, 0)}
+            sub={t.pensionPage.inTodaysKroner}
+          />
+        </div>
+        <p className="mt-4 text-[11px]" style={{ color: 'var(--text-3)' }}>{t.pensionPage.folketrygdNote.replace('{inflation}', () => inflationPct.toLocaleString(intlLocale(lang)))}</p>
       </Card>
+      </>)}
 
       {/* Actual OTP/IPS balance history (renders only when ≥2 months recorded) */}
       <Suspense fallback={null}><PensionHistoryChart /></Suspense>
@@ -342,7 +375,7 @@ const PensionPage: React.FC = () => {
           <div className="flex items-center justify-between gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
             <div className="flex items-center gap-2">
               <Briefcase size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-              <SectionLabel>OTP — {t.pensionPage.employerPension}</SectionLabel>
+              <SectionLabel as="h2">OTP — {t.pensionPage.employerPension}</SectionLabel>
             </div>
             <RestoreDefaultsButton label={t.settings.restoreDefaults} onRestore={restorePensionAssumptionDefaults} />
           </div>
@@ -358,7 +391,7 @@ const PensionPage: React.FC = () => {
               label={t.pensionPage.otpIncludesBonusesLabel}
               checked={pension.otpIncludesBonuses === true}
               onChange={(on) => changeScheme({ otpIncludesBonuses: on })}
-              hint={t.pensionPage.otpIncludesBonusesHint}
+              hint={bonuses.some(b => b.type === 'commission') ? `${t.pensionPage.otpIncludesBonusesHint} ${t.pensionPage.otpCommissionHint}` : t.pensionPage.otpIncludesBonusesHint}
             />
           </div>
           <div className="mt-5">
@@ -368,6 +401,29 @@ const PensionPage: React.FC = () => {
               onChange={(on) => changeScheme({ otpIncludesOvertime: on })}
               hint={t.pensionPage.otpIncludesOvertimeHint}
             />
+          </div>
+          <div className="mt-5">
+            <ToggleRow
+              label={t.pensionPage.otpIncludesOnCallLabel}
+              checked={pension.otpIncludesOnCall !== false}
+              onChange={(on) => changeScheme({ otpIncludesOnCall: on })}
+              hint={t.pensionPage.otpIncludesOnCallHint}
+            />
+          </div>
+          <div className="mt-5">
+            <ToggleRow
+              label={t.pensionPage.otpUsesLastYearPayLabel}
+              checked={pension.otpUsesLastYearPay === true}
+              onChange={(on) => changeScheme({ otpUsesLastYearPay: on })}
+              hint={t.pensionPage.otpUsesLastYearPayHint}
+            />
+            {otpMissingLastYear.length > 0 && (
+              <p role="status" className="text-[11.5px] mt-2 leading-relaxed" style={{ color: 'var(--warning)' }}>
+                {t.pensionPage.otpLastYearMissing
+                  .replace('{year}', String(asOfYear - 1))
+                  .replace('{jobs}', () => new Intl.ListFormat(intlLocale(lang), { type: 'conjunction' }).format(otpMissingLastYear))}
+              </p>
+            )}
           </div>
           {(jobs.length > 1 || otpScheme.otpJobId) && (
             <div className="mt-5">
@@ -386,11 +442,10 @@ const PensionPage: React.FC = () => {
             </div>
           )}
           <p className="mt-4 text-[11px]" style={{ color: 'var(--text-3)' }}>
-            {`${t.pensionPage.otpNotePre}${pension.otpEmployerPct}${
-              pension.otpIncludesBonuses === true
-                ? (pension.otpIncludesOvertime === true ? t.pensionPage.otpNoteMidBonusesOvertime : t.pensionPage.otpNoteMidBonuses)
-                : (pension.otpIncludesOvertime === true ? t.pensionPage.otpNoteMidOvertime : t.pensionPage.otpNoteMid)
-            }${formatCurrency(otpAnnualContribution)}.`}
+            {t.pensionPage.otpNote
+              .replace('{pct}', fmtPct(pension.otpEmployerPct))
+              .replace('{base}', otpNoteBase)
+              .replace('{amount}', () => formatCurrency(otpAnnualContribution))}
           </p>
           {hist.isLive && (
             <AutoPostToggle
@@ -402,7 +457,7 @@ const PensionPage: React.FC = () => {
                 // month) and counts the bonus share earned so far as already in the
                 // balance; the months it was off are not caught up.
                 if (on) {
-                  const next = switchAutoPostOn(otpSchemeFor(livePension, jobs), 'otp', pensionableIncome, bonuses, today, overtime);
+                  const next = switchAutoPostOn(otpSchemeFor(livePension, jobs), 'otp', otpPayBasis(otpPay, today), bonuses, today, overtime);
                   updatePension('otpLastPostedMonth', next.otpLastPostedMonth);
                   for (const key of OTP_RECORD_KEYS) updatePension(key, next[key]);
                 }
@@ -418,7 +473,7 @@ const PensionPage: React.FC = () => {
         <Card padding="lg">
           <div className="flex items-center gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
             <Calculator size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-            <SectionLabel>IPS — {t.pensionPage.individualPensionSavings}</SectionLabel>
+            <SectionLabel as="h2">IPS — {t.pensionPage.individualPensionSavings}</SectionLabel>
           </div>
           <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
             <NumberRow label={t.ipsBalance} value={pension.ipsBalance} onCommit={(v) => updatePension('ipsBalance', v)} suffix="kr" />
@@ -456,7 +511,7 @@ const PensionPage: React.FC = () => {
       <Card padding="lg">
         <div className="flex items-center gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <Landmark size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-          <SectionLabel>{t.pensionPage.folketrygdTitle} — {t.pensionPage.stateProvided}</SectionLabel>
+          <SectionLabel as="h2">{t.pensionPage.folketrygdTitle} — {t.pensionPage.stateProvided}</SectionLabel>
         </div>
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
           <div>
@@ -516,11 +571,14 @@ const PensionPage: React.FC = () => {
         </p>
       </Card>
 
+      {/* Settings — pension from abroad */}
+      <ForeignPensionCard rows={readForeignPensions(pension.foreignPensions)} readOnly={!hist.isLive} />
+
       {/* Retirement target */}
       <Card padding="lg">
         <div className="flex items-center gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <Lock size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-          <SectionLabel>{t.pensionPage.target}</SectionLabel>
+          <SectionLabel as="h2">{t.pensionPage.target}</SectionLabel>
         </div>
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
           {profile.birthDate ? (

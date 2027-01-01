@@ -6,6 +6,7 @@
 // fixture — if any builder drops or reshapes an unrelated field, a test fails.
 
 import { describe, it, expect } from 'vitest';
+import { taxYearNow } from '../src/lib/norwegianTax';
 import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture, topLevelKeys } from './fixture';
 import type { FieldChange } from './util';
@@ -37,12 +38,13 @@ import {
   setCoOwners,
   setMonthlyIncome,
   addSalary,
-  addBonus,
+  addBonus, addBilledHours, updateBilledHours, deleteBilledHours,
   upsertCompanyGroup,
   deleteCompanyGroup,
   upsertCompanyCostLine,
   deleteCompanyCostLine,
   updateCompanySettings,
+  setCompanyHire,
   setupCompanyQuick,
   calibrateCompanyFromAccounts,
   companyChanges,
@@ -76,6 +78,7 @@ import {
   updateTransition,
   setCapacityOverrides,
   setBsuUsed,
+  setPortfolioAccount,
   setHistoryMonth,
   deleteHistoryMonth,
   clearHistory,
@@ -87,7 +90,7 @@ import {
 } from './mutations';
 import { DEFAULT_NOK_TO_USD as APP_DEFAULT_NOK_TO_USD } from '../src/context/FinanceContext';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG, type SolveFor } from '../src/lib/employerCost';
-import { DEFAULT_PENSION, DEFAULT_TRANSITION, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
+import { DEFAULT_PENSION, DEFAULT_TRANSITION, DEFAULT_SAVINGS_TARGET_PCT, DEFAULT_TAX_RATES } from '../src/lib/appDefaults';
 import { buildManualSnapshot, snapshotBalances } from '../src/lib/snapshots';
 import { changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
 import { otpSchemeFor } from '../src/lib/pension';
@@ -261,6 +264,26 @@ const cases: {
     },
   },
   {
+    name: 'edit_settings action set_profile (married, with the spouse\'s wealth and the interest part)',
+    touched: ['profile'],
+    mutate: (b) => setProfile(b, { civilStatus: 'married', spouseNetWealth: -200_000, interestSharePct: 70 }),
+    assertChange: (b) => {
+      expect(b.profile).toEqual({ name: 'Alex Doe', birthDate: '1990-05-01', civilStatus: 'married', spouseNetWealth: -200_000, interestSharePct: 70 });
+    },
+  },
+  {
+    name: 'edit_settings action set_profile (null clears a spouse field)',
+    touched: ['profile'],
+    mutate: (b) => {
+      b.profile = { ...b.profile, civilStatus: 'married', spouseNetWealth: 5, interestSharePct: 70 };
+      return setProfile(b, { interestSharePct: null });
+    },
+    assertChange: (b) => {
+      expect(b.profile && 'interestSharePct' in b.profile).toBe(false);
+      expect(b.profile?.spouseNetWealth).toBe(5); // untouched
+    },
+  },
+  {
     name: 'edit_settings action set_profile (birth date also sets the pension birth year, as the app does)',
     touched: ['profile', 'pension'],
     mutate: (b) => setProfile(b, { birthDate: '1985-03-02' }),
@@ -388,6 +411,14 @@ const cases: {
     assertChange: (b) => {
       expect(b.assets.bsuTotalDeposited).toBe(25000);
       expect(b.assets.bsu).toBe(30000); // balance untouched
+    },
+  },
+  {
+    name: 'edit_assets action set_portfolio_account',
+    touched: ['assets'],
+    mutate: (b) => setPortfolioAccount(b, { type: 'aksjesparekonto', deposits: 320000 }, '2026-06-15').changes,
+    assertChange: (b) => {
+      expect(b.assets).toEqual({ ...fullFixture().assets, portfolioAccountType: 'aksjesparekonto', portfolioDeposits: 320000, portfolioDepositsAsOf: '2026-06-15' });
     },
   },
   {
@@ -638,6 +669,138 @@ const cases: {
     assertChange: (b, changes) => {
       expect(b.companyModel?.groups.find((g) => g.id === 'cg2')).toMatchObject({ count: 4, avgGross: 950000 });
       expect(changes).toEqual([{ field: 'companyModel.groups[cg2].count', before: 3, after: 4 }]);
+    },
+  },
+  {
+    name: 'edit_company_model_rows company_group (create on commission needs no avgGross)',
+    touched: ['companyModel'],
+    mutate: (b) => upsertCompanyGroup(b, { id: 'cg-new', create: true, name: 'Freelancers', kind: 'delivery', count: 2, billablePct: 80, hourlyRate: 1400, payType: 'commission', commissionPct: 50, commissionCovers: 'all' }, { ...companyContext(b, '2026-07'), year: 2026 }),
+    // On the 228 working days of 2026 (2027 has 230, so the same commission is 658 487 there).
+    // The pay worked out now is stored as the resting fixed salary, so nobody is free when the group goes to fixed pay.
+    assertChange: (b) => expect(b.companyModel?.groups.at(-1)).toEqual({
+      id: 'cg-new', name: 'Freelancers', kind: 'delivery', count: 2, avgGross: 652_761, billablePct: 80, hourlyRate: 1400, realizationPct: 100,
+      payType: 'commission', commissionPct: 50, commissionCovers: 'all',
+    }),
+  },
+  {
+    name: 'edit_company_model_rows company_group (a resting commission % does not stop other edits)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      upsertCompanyGroup(b, { id: 'cg2', create: false, payType: 'commission', commissionPct: 47, commissionCovers: 'all' });
+      upsertCompanyGroup(b, { id: 'cg2', create: false, payType: 'fixed' });
+      // The stored values sent back change nothing, so they are no reason to refuse.
+      return upsertCompanyGroup(b, { id: 'cg2', create: false, count: 4, commissionPct: 47, commissionCovers: 'all' });
+    },
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.groups.find((g) => g.id === 'cg2')).toMatchObject({ count: 4, avgGross: 950000, payType: 'fixed', commissionPct: 47 });
+      expect(changes).toEqual([{ field: 'companyModel.groups[cg2].count', before: 3, after: 4 }]);
+    },
+  },
+  {
+    name: 'edit_company_model_rows company_group (a support group takes its own stored row back)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      upsertCompanyGroup(b, { id: 'cg2', create: false, payType: 'commission', commissionPct: 47 });
+      upsertCompanyGroup(b, { id: 'cg2', create: false, kind: 'support' });
+      const row = b.companyModel!.groups.find((g) => g.id === 'cg2')!;
+      return upsertCompanyGroup(b, { ...row, create: false, count: 4 });
+    },
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.groups.find((g) => g.id === 'cg2')).toMatchObject({ kind: 'support', count: 4, payType: 'commission', commissionPct: 47 });
+      expect(changes).toEqual([{ field: 'companyModel.groups[cg2].count', before: 3, after: 4 }]);
+    },
+  },
+  {
+    name: 'edit_company_model update_model_settings (a scenario sets its levers, then the given ones)',
+    touched: ['companyModel'],
+    mutate: (b) => updateCompanySettings(b, { scenario: 'quietMarket', levers: { ratePct: -5 } }),
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.levers).toEqual({ utilizationPp: -8, ratePct: -5, salaryPct: 0, realizationPp: -2 });
+      expect('clientLoss' in b.companyModel!).toBe(false);
+      expect(changes.map((c) => c.field)).toEqual(['companyModel.levers.utilizationPp', 'companyModel.levers.ratePct', 'companyModel.levers.realizationPp']);
+    },
+  },
+  {
+    name: 'edit_company_model update_model_settings (the client loss: on, one field, saved levers, off)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      const groups = structuredClone(b.companyModel!.groups);
+      updateCompanySettings(b, { scenario: 'clientLoss', clientLoss: { sharePct: 20, months: 4, fromMonth: 3 } });
+      expect(b.companyModel).toMatchObject({ groups, clientLoss: { active: true, sharePct: 20, months: 4, fromMonth: 3 } });
+      updateCompanySettings(b, { clientLoss: { months: 6 } });
+      updateCompanySettings(b, { levers: { ratePct: 10 }, applyLevers: true });
+      // The levers went into the groups, the loss did not.
+      expect(b.companyModel!.groups[0]).toMatchObject({ billablePct: groups[0].billablePct, hourlyRate: groups[0].hourlyRate * 1.1 });
+      return updateCompanySettings(b, { scenario: 'baseline' });
+    },
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.clientLoss).toEqual({ active: false, sharePct: 20, months: 6, fromMonth: 3 });
+      expect(changes).toEqual([{ field: 'companyModel.clientLoss', before: { active: true, sharePct: 20, months: 6, fromMonth: 3 }, after: { active: false, sharePct: 20, months: 6, fromMonth: 3 } }]);
+      // The kept fields are enough the next time; null removes them.
+      updateCompanySettings(b, { scenario: 'clientLoss' });
+      expect(b.companyModel?.clientLoss?.active).toBe(true);
+      updateCompanySettings(b, { clientLoss: null });
+      expect('clientLoss' in b.companyModel!).toBe(false);
+    },
+  },
+  {
+    name: 'edit_company_model_rows set_new_hire (on with the page\'s estimates, one field, beside a scenario, off)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      const before = structuredClone(b.companyModel!);
+      setCompanyHire(b, { active: true, groupId: 'cg2', count: 2, fromMonth: 4 });
+      const hire = { active: true, year: taxYearNow(), groupId: 'cg2', count: 2, fromMonth: 4, rampMonths: 3, onceEach: 100_000 };
+      expect(b.companyModel).toEqual({ ...before, hire });
+      setCompanyHire(b, { active: true, onceEach: 0 });
+      updateCompanySettings(b, { scenario: 'goodYear' });
+      updateCompanySettings(b, { scenario: 'baseline' });
+      expect(b.companyModel?.hire).toEqual({ ...hire, onceEach: 0 });
+      return setCompanyHire(b, { active: false });
+    },
+    assertChange: (b, changes) => {
+      const kept = { active: false, year: taxYearNow(), groupId: 'cg2', count: 2, fromMonth: 4, rampMonths: 3, onceEach: 0 };
+      expect(b.companyModel?.hire).toEqual(kept);
+      expect(changes).toEqual([{ field: 'companyModel.hire', before: { ...kept, active: true }, after: kept }]);
+      // One of an old year is for the model's year when it is turned on again.
+      b.companyModel!.hire = { ...kept, year: taxYearNow() - 1 };
+      setCompanyHire(b, { active: true });
+      expect(b.companyModel?.hire).toMatchObject({ active: true, year: taxYearNow() });
+    },
+  },
+  {
+    name: 'edit_company_model update_model_settings (the monthly cash fields: set, one changed, one and all removed)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      updateCompanySettings(b, { cash: { opening: 500_000, openingYear: 2025, payDays: 30, bonusMonth: 4 } });
+      expect(b.companyModel?.cash).toEqual({ opening: 500_000, openingYear: 2025, payDays: 30, bonusMonth: 4 });
+      return updateCompanySettings(b, { cash: { payDays: 45 } });
+    },
+    assertChange: (b, changes) => {
+      const cash = { opening: 500_000, openingYear: 2025, payDays: 45, bonusMonth: 4 };
+      expect(changes).toEqual([{ field: 'companyModel.cash', before: { ...cash, payDays: 30 }, after: cash }]);
+      // null puts one field back to its default; the amount takes its year with it.
+      updateCompanySettings(b, { cash: { payDays: null } });
+      expect(b.companyModel?.cash).toEqual({ opening: 500_000, openingYear: 2025, bonusMonth: 4 });
+      updateCompanySettings(b, { cash: { opening: null } });
+      expect(b.companyModel?.cash).toEqual({ bonusMonth: 4 });
+      expect(() => updateCompanySettings(b, { cash: { openingYear: 2026 } })).toThrow(/openingYear needs opening/);
+      // An amount without a year is for the model's year.
+      updateCompanySettings(b, { cash: { opening: 700_000 } });
+      expect(b.companyModel?.cash).toEqual({ opening: 700_000, openingYear: taxYearNow(), bonusMonth: 4 });
+      updateCompanySettings(b, { cash: null });
+      expect('cash' in b.companyModel!).toBe(false);
+    },
+  },
+  {
+    name: 'edit_company_model_rows company_group (to commission; the fixed pay is kept)',
+    touched: ['companyModel'],
+    mutate: (b) => upsertCompanyGroup(b, { id: 'cg2', create: false, payType: 'commission', commissionPct: 47 }),
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.groups.find((g) => g.id === 'cg2')).toMatchObject({ avgGross: 950000, payType: 'commission', commissionPct: 47 });
+      expect(changes).toEqual([
+        { field: 'companyModel.groups[cg2].payType', before: null, after: 'commission' },
+        { field: 'companyModel.groups[cg2].commissionPct', before: null, after: 47 },
+      ]);
     },
   },
   {
@@ -1119,6 +1282,68 @@ const cases: {
     assertChange: (b) => expect(b.hoursSnapshots).toEqual([]),
   },
   {
+    name: 'edit_income create bonus (a commission counts in the budget unless told not to)',
+    touched: ['bonuses'],
+    mutate: (b) => [
+      ...addBonus(b, { id: 'c1', date: '2026-12-15', amount: 7200, type: 'commission', jobId: 'j1' }),
+      ...addBonus(b, { id: 'c2', date: '2026-12-15', amount: 100, type: 'commission', jobId: 'j1', includeInBudget: false }),
+    ],
+    assertChange: (b) => {
+      expect(b.bonuses?.at(-2)).toEqual({ id: 'c1', date: '2026-12-15', amount: 7200, type: 'commission', jobId: 'j1', includeInBudget: true });
+      expect(b.bonuses?.at(-1)?.includeInBudget).toBeFalsy();
+      expect(() => updateBonus(b, { id: 'c1', jobId: null })).toThrow(/needs jobId/);
+      expect(() => updateBonus(b, { id: 'c1', type: 'annual', jobId: null })).not.toThrow();
+      expect(() => updateBonus(b, { id: 'c1', type: 'commission' })).toThrow(/needs jobId/);
+      expect(b.bonuses?.at(-2)).toMatchObject({ type: 'annual' });
+      expect(() => addBonus(b, { id: 'c3', date: '2026-12-15', amount: 1, type: 'commission' })).toThrow(/needs jobId/);
+    },
+  },
+  {
+    name: 'edit_income create and update bonus (holidayPay stored only when it is not the type default)',
+    touched: ['bonuses'],
+    mutate: (b) => [
+      ...addBonus(b, { id: 'h1', date: '2026-12-15', amount: 100, type: 'performance', holidayPay: true }),
+      ...addBonus(b, { id: 'h2', date: '2026-12-15', amount: 100, type: 'commission', jobId: 'j1', holidayPay: true }),
+      ...addBonus(b, { id: 'h3', date: '2026-12-15', amount: 100, type: 'commission', jobId: 'j1', holidayPay: false }),
+    ],
+    assertChange: (b) => {
+      const choice = (id: string) => b.bonuses?.find((x) => x.id === id)?.holidayPay;
+      expect(['h1', 'h2', 'h3'].map(choice)).toEqual([true, undefined, false]);
+      updateBonus(b, { id: 'h1', holidayPay: false });
+      updateBonus(b, { id: 'h3', type: 'annual' });
+      expect(['h1', 'h3'].map(choice)).toEqual([undefined, undefined]);
+      updateBonus(b, { id: 'h3', amount: 5 });
+      expect('holidayPay' in b.bonuses!.find((x) => x.id === 'h3')!).toBe(false);
+    },
+  },
+  {
+    name: 'edit_income update job, create, update and delete billed_hours',
+    touched: ['jobs', 'billedHours'],
+    mutate: (b) => {
+      expect(() => addBilledHours(b, { id: 'x', jobId: 'j1', periodMonth: '2026-11', hours: 1 })).toThrow(/rate is required/);
+      return [
+        ...updateJob(b, { id: 'j1', billingRate: 1200, commissionPct: 5 }),
+        ...addBilledHours(b, { id: 'bh1', jobId: 'j1', periodMonth: '2026-11', hours: 120 }),
+        ...updateJob(b, { id: 'j1', billingRate: 1300, commissionPct: null }),
+        ...addBilledHours(b, { id: 'bh2', jobId: 'j1', periodMonth: '2026-12', hours: 100 }),
+        ...addBilledHours(b, { id: 'bh3', jobId: 'j1', periodMonth: '2026-12', hours: 5, rate: 900, notes: 'x' }),
+        ...updateBilledHours(b, { id: 'bh2', hours: 110 }),
+        ...deleteBilledHours(b, { id: 'bh3' }),
+      ];
+    },
+    assertChange: (b) => {
+      // A new rate on the job leaves the stored month's rate alone.
+      expect(b.billedHours).toEqual([
+        { id: 'bh1', jobId: 'j1', periodMonth: '2026-11', hours: 120, rate: 1200 },
+        { id: 'bh2', jobId: 'j1', periodMonth: '2026-12', hours: 110, rate: 1300 },
+      ]);
+      expect(b.jobs?.[0].billingRate).toBe(1300);
+      expect('commissionPct' in b.jobs![0]).toBe(false);
+      deleteJob(b, { id: 'j1' }, JUNE);
+      expect(b.billedHours).toEqual([]);
+    },
+  },
+  {
     name: 'edit_income action set_tax_card (table, monthly pay by default)',
     touched: ['taxCard'],
     mutate: (b) => setTaxCard(b, { kind: 'table', table: '8000' }, 2026),
@@ -1162,6 +1387,15 @@ const cases: {
       expect(changes.map((c) => c.field)).toEqual([
         'pension.otpBalance', 'pension.otpEmployerPct', 'pension.ipsAnnualContribution', 'pension.retirementAge', 'pension.folketrygdSingle', 'pension.afpEligible',
       ]);
+    },
+  },
+  {
+    name: 'edit_pension (pension from abroad)',
+    touched: ['pension'],
+    mutate: (b) => updatePension(b, { foreignPensions: [{ name: ' IRA ', country: 'USA', kind: 'account', amount: 100, startAge: 65, growthRate: 5, payoutYears: 10, tax: 'free', inWealthTax: true }] }, JUNE),
+    assertChange: (b, changes) => {
+      expect(b.pension?.foreignPensions).toEqual([{ id: expect.any(String), name: 'IRA', country: 'USA', kind: 'account', amount: 100, startAge: 65, growthRate: 5, payoutYears: 10, tax: 'free', inWealthTax: true }]);
+      expect(changes.map((c) => c.field)).toEqual(['pension.foreignPensions']);
     },
   },
   {
@@ -1313,6 +1547,8 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     ['edit_mortgage action update_mortgage (years without months)', () => updateCurrentMortgage(fresh(), { termYears: 20 }), /together/],
     ['edit_mortgage action update_mortgage (zero term)', () => updateCurrentMortgage(fresh(), { termYears: 0, termMonths: 0 }), /at least one month/],
     ['edit_mortgage action set_co_owners (since after until)', () => setCoOwners(fresh(), { coOwners: [{ name: 'A', ownershipPct: 10, since: '2026-05', until: '2026-01' }] }), /since <= until/],
+    ['edit_settings action set_profile (a spouse field for a single user)', () => setProfile(fresh(), { spouseNetWealth: 1 }), /set civilStatus "married"/],
+    ['edit_mortgage action set_co_owners (two spouses)', () => setCoOwners(fresh(), { coOwners: [{ name: 'A', ownershipPct: 10, spouse: true }, { name: 'B', ownershipPct: 10, spouse: true }] }), /only one co-owner/],
     ['edit_mortgage action set_co_owners (over 100 %)', () => setCoOwners(fresh(), { coOwners: [{ name: 'A', ownershipPct: 60 }, { name: 'B', ownershipPct: 50 }] }), /more than 100%/],
     ['edit_budget action set_month_income (neither)', () => setMonthlyIncome(fresh(), { month: '2026-07' }), /exactly one/],
     ['edit_budget action set_month_income (both)', () => setMonthlyIncome(fresh(), { month: '2026-07', amount: 1, clear: true }), /exactly one/],
@@ -1324,6 +1560,32 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     ['edit_company_model_rows company_group (create with a taken id)', () => upsertCompanyGroup(fresh(), { id: 'cg1', create: true, name: 'A', kind: 'support', count: 1, avgGross: 1 }), /already exists/],
     ['edit_company_model_rows company_group (create without avgGross)', () => upsertCompanyGroup(fresh(), { id: 'x', create: true, name: 'A', kind: 'support', count: 1 }), /required/],
     ['edit_company_model_rows company_group (delivery without rate)', () => upsertCompanyGroup(fresh(), { id: 'x', create: true, name: 'A', kind: 'delivery', count: 1, avgGross: 1, billablePct: 80 }), /billablePct and hourlyRate/],
+    ['edit_company_model_rows company_group (support on commission)', () => upsertCompanyGroup(fresh(), { id: 'cg3', create: false, payType: 'commission', commissionPct: 47 }), /only a delivery group/],
+    ['edit_company_model_rows company_group (made support with commission in one call)', () => {
+      const b = fresh();
+      upsertCompanyGroup(b, { id: 'cg2', create: false, payType: 'commission', commissionPct: 47 });
+      return upsertCompanyGroup(b, { id: 'cg2', create: false, kind: 'support', payType: 'commission' });
+    }, /only a delivery group/],
+    ['edit_company_model update_model_settings (a client loss with no fields)', () => updateCompanySettings(fresh(), { scenario: 'clientLoss' }), /needs clientLoss with sharePct, months, fromMonth/],
+    ['edit_company_model update_model_settings (a client loss with half its fields)', () => updateCompanySettings(fresh(), { scenario: 'clientLoss', clientLoss: { sharePct: 20 } }), /needs clientLoss with months, fromMonth/],
+    ['edit_company_model update_model_settings (client-loss fields without the scenario)', () => updateCompanySettings(fresh(), { clientLoss: { sharePct: 20, months: 4, fromMonth: 3 } }), /send scenario "clientLoss" too/],
+    ['edit_company_model update_model_settings (client-loss fields with another scenario)', () => updateCompanySettings(fresh(), { scenario: 'goodYear', clientLoss: { sharePct: 20 } }), /send scenario "clientLoss" too/],
+    ['edit_company_model_rows set_new_hire (half its fields)', () => setCompanyHire(fresh(), { active: true, count: 2 }), /needs groupId, fromMonth/],
+    ['edit_company_model_rows set_new_hire (a support group)', () => setCompanyHire(fresh(), { active: true, groupId: 'cg3', count: 1, fromMonth: 2 }), /no delivery group with id "cg3"/],
+    ['edit_company_model_rows set_new_hire (another year)', () => setCompanyHire(fresh(), { active: true, year: taxYearNow() + 1, groupId: 'cg2', count: 1, fromMonth: 2 }), /can start in/],
+    ['edit_company_model_rows set_new_hire (off with none stored)', () => setCompanyHire(fresh(), { active: false }), /no new hire is stored/],
+    ['edit_company_model update_model_settings (the client loss on and removed)', () => updateCompanySettings(fresh(), { scenario: 'clientLoss', clientLoss: null }), /cannot go with/],
+    ['edit_company_model_rows company_group (commission without a %)', () => upsertCompanyGroup(fresh(), { id: 'cg2', create: false, payType: 'commission' }), /commissionPct is required/],
+    ['edit_company_model_rows company_group (from commission to fixed pay with no salary)', () => {
+      const b = fresh();
+      upsertCompanyGroup(b, { id: 'x', create: true, name: 'A', kind: 'delivery', count: 1, billablePct: 80, hourlyRate: 1000, payType: 'commission', commissionPct: 50, avgGross: 0 });
+      return upsertCompanyGroup(b, { id: 'x', create: false, payType: 'fixed' });
+    }, /avgGross is required/],
+    ['edit_company_model_rows company_group (create on 0 % commission with no salary)', () => upsertCompanyGroup(fresh(), { id: 'x', create: true, name: 'A', kind: 'delivery', count: 1, billablePct: 80, hourlyRate: 1000, payType: 'commission', commissionPct: 0 }, companyContext(fresh(), '2026-07')), /avgGross is required/],
+    ['edit_company_model_rows company_group (a commission % on fixed pay)', () => upsertCompanyGroup(fresh(), { id: 'cg2', create: false, commissionPct: 47 }), /send payType "commission" too/],
+    ['edit_company_model_rows company_group (commission covers on fixed pay)', () => upsertCompanyGroup(fresh(), { id: 'cg2', create: false, commissionCovers: 'all' }), /send payType "commission" too/],
+    ['edit_company_model_rows company_group (a commission % on support)', () => upsertCompanyGroup(fresh(), { id: 'cg3', create: false, commissionPct: 47 }), /only a delivery group/],
+    ['edit_company_model_rows company_group (create with a commission % and fixed pay)', () => upsertCompanyGroup(fresh(), { id: 'x', create: true, name: 'A', kind: 'delivery', count: 1, avgGross: 1, billablePct: 80, hourlyRate: 1000, commissionPct: 47 }), /send payType "commission" too/],
     ['delete_record company_group', () => deleteCompanyGroup(fresh(), { id: 'nope' }), /no company group/],
     ['edit_company_model_rows company_cost_line (unknown id)', () => upsertCompanyCostLine(fresh(), { id: 'nope', create: false, amount: 1 }), /no company cost line/],
     ['edit_company_model_rows company_cost_line (create without amount)', () => upsertCompanyCostLine(fresh(), { id: 'x', create: true, label: 'A' }), /required/],
@@ -1458,6 +1720,55 @@ describe('edit_mortgage action update_mortgage and a notified rate', () => {
     expect(b.homeowner).not.toHaveProperty('notifiedRateFrom');
     // The diff starts from the rate in force (the notified one).
     expect(changes).toContainEqual({ field: 'homeowner.rente', before: 5.7, after: 5.2 });
+    // The rate before the notice is a past rate now.
+    expect(b.homeowner?.rateHistory).toEqual([{ ratePct: 5.5, until: '2026-07' }]);
+  });
+
+  it('renteFrom keeps the old rate for the months before it', () => {
+    const b = fixture();
+    const changes = updateCurrentMortgage(b, { rente: 5.2, renteFrom: '2026-05' }, '2026-07');
+    expect(b.homeowner).toMatchObject({ rente: 5.2, rateHistory: [{ ratePct: 5.5, until: '2026-04' }], notifiedRate: 5.7 });
+    expect(changes).toContainEqual({ field: 'homeowner.rateHistory', before: [], after: [{ ratePct: 5.5, until: '2026-04' }] });
+  });
+
+  it('rateHistory replaces the whole list, and a due notice is written as the rate', () => {
+    const b = fixture();
+    const changes = updateCurrentMortgage(b, { rateHistory: [{ ratePct: 5.5, until: '2026-07' }, { ratePct: 4, until: '2025-01' }] }, '2026-09');
+    expect(b.homeowner).toMatchObject({ rente: 5.7, rateHistory: [{ ratePct: 4, until: '2025-01' }, { ratePct: 5.5, until: '2026-07' }] });
+    expect(changes).toContainEqual({ field: 'homeowner.rente', before: 5.5, after: 5.7 });
+    updateCurrentMortgage(b, { rateHistory: [] }, '2026-09');
+    expect(b.homeowner?.rateHistory).toEqual([]);
+  });
+
+  it('refuses a rate month that is later, alone or with a list, and a past rate that is not past', () => {
+    const month = '2026-07';
+    for (const [args, message] of [
+      [{ renteFrom: '2026-05' }, /needs rente/],
+      [{ rente: 5, renteFrom: '2026-08' }, /this month or earlier/],
+      [{ rente: 5, renteFrom: '2026-05', rateHistory: [] }, /not both/],
+      [{ rateHistory: [{ ratePct: 5, until: month }] }, /before this month/],
+    ] as const) {
+      const b = fixture();
+      const before = structuredClone(b);
+      expect(() => updateCurrentMortgage(b, args as Parameters<typeof updateCurrentMortgage>[1], month)).toThrow(message);
+      expect(b).toEqual(before);
+    }
+  });
+
+  it('priorLoanInterest is stored for the year the loan is new, and null clears it', () => {
+    const b = fixture();
+    b.homeowner = { ...b.homeowner!, startDate: '2020-01' };
+    expect(() => updateCurrentMortgage(b, { priorLoanInterest: 30_000 }, '2026-09')).toThrow(/refinancing/);
+    // Refinanced in the same home: its start month is this year, also when given in the same call.
+    updateCurrentMortgage(b, { startDate: '2026-06', priorLoanInterest: 60_000 }, '2026-09');
+    expect(b.homeowner).toMatchObject({ startDate: '2026-06', priorLoanInterest: { year: 2026, amount: 60_000 } });
+    b.homeowner = { ...b.homeowner, startDate: '2020-01', priorLoanInterest: undefined };
+    b.homeowner = { ...b.homeowner, loanSince: '2026-05' };
+    updateCurrentMortgage(b, { priorLoanInterest: 30_000 }, '2026-09');
+    expect(b.homeowner?.priorLoanInterest).toEqual({ year: 2026, amount: 30_000 });
+    updateCurrentMortgage(b, { priorLoanInterest: null }, '2026-09');
+    expect(b.homeowner?.priorLoanInterest).toBeUndefined();
+    expect(() => updateCurrentMortgage(b, { priorLoanInterest: 30_000 }, '2027-01')).toThrow(/refinancing/);
   });
 
   it('a non-rate edit leaves the notice alone', () => {
@@ -1469,6 +1780,57 @@ describe('edit_mortgage action update_mortgage and a notified rate', () => {
 
 describe('fixed expenses: the loan link mirrors the edit dialog', () => {
   const fresh = () => structuredClone(fullFixture());
+
+  it('followsLoan works the amount out from a serial loan, keeps it, and gives way to a fixed amount', () => {
+    const blob = fresh();
+    blob.fixedExpenses = [];
+    blob.debts = [{ id: 's', name: 'Car', type: 'consumer', balance: 12_000, rate: 12, minPayment: 1_120, loanType: 'serial' }, { id: 'a', name: 'B', type: 'other', balance: 1_000, rate: 5, minPayment: 100 }];
+    const link = { destinationKind: 'debt', debtId: 's' } as const;
+    addFixedExpense(blob, { id: 'e', name: 'Car', ...link, followsLoan: true }, '2026-07');
+    expect(blob.fixedExpenses[0]).toMatchObject({ amount: 1_120, followsLoan: true, lastPostedMonth: '2026-07' });
+    updateFixedExpense(blob, { id: 'e', name: 'Car loan' }, '2026-07');
+    updateFixedExpense(blob, { id: 'e', automationPaused: true }, '2026-07');
+    expect(blob.fixedExpenses[0]).toMatchObject({ amount: 1_120, followsLoan: true });
+    for (const [args, message] of [
+      [{ id: 'e', amount: 900 }, /follows the serial loan/],
+      [{ id: 'e', amount: 900, automationPaused: false }, /follows the serial loan/],
+    ] as const) expect(() => updateFixedExpense(blob, args, '2026-07')).toThrow(message);
+    expect(() => addFixedExpense(blob, { id: 'f', name: 'F', ...link, followsLoan: true }, '2026-07')).toThrow(/already follows/);
+    expect(() => addFixedExpense(blob, { id: 'f', name: 'F', amount: 5, ...link, followsLoan: true }, '2026-07')).toThrow(/leave out amount/);
+    expect(() => addFixedExpense(blob, { id: 'f', name: 'F', destinationKind: 'debt', debtId: 'a', followsLoan: true }, '2026-07')).toThrow(/serial/);
+    expect(() => addFixedExpense(blob, { id: 'f', name: 'F' }, '2026-07')).toThrow(/amount is required/);
+    updateFixedExpense(blob, { id: 'e', amount: 900, followsLoan: false }, '2026-07');
+    expect(blob.fixedExpenses[0]).toMatchObject({ amount: 900 });
+    expect(blob.fixedExpenses[0]).not.toHaveProperty('followsLoan');
+  });
+
+  it('rateFrom keeps a debt\'s old rate, rateHistory replaces the list, and neither writes on a refusal', () => {
+    const blob = fresh();
+    const debt = { id: 's', name: 'Car', type: 'consumer', balance: 12_000, rate: 12, minPayment: 1_120, loanType: 'serial' } as const;
+    blob.debts = [debt];
+    upsertDebt(blob, { id: 's', create: false, rate: 24, rateFrom: '2026-02' });
+    // The principal stays 1 000: 240 interest now.
+    expect(blob.debts[0]).toMatchObject({ rate: 24, minPayment: 1_240, rateHistory: [{ ratePct: 12, until: '2026-01' }] });
+    upsertDebt(blob, { id: 's', create: false, rateHistory: [{ ratePct: 9, until: '2025-06' }] });
+    expect(blob.debts[0].rateHistory).toEqual([{ ratePct: 9, until: '2025-06' }]);
+    for (const [args, message] of [
+      [{ rateFrom: '2026-02' }, /rateFrom needs rate/],
+      [{ rate: 5, rateFrom: '2999-01' }, /this month or earlier/],
+      [{ rateHistory: [{ ratePct: 5, until: '2999-01' }] }, /before this month/],
+    ] as const) {
+      const before = structuredClone(blob);
+      expect(() => upsertDebt(blob, { id: 's', create: false, ...args } as Parameters<typeof upsertDebt>[1])).toThrow(message);
+      expect(blob).toEqual(before);
+    }
+  });
+
+  it('a serial debt keeps its principal when only its balance is written', () => {
+    const blob = fresh();
+    blob.debts = [{ id: 's', name: 'Car', type: 'consumer', balance: 12_000, rate: 12, minPayment: 1_120, loanType: 'serial' }];
+    const changes = upsertDebt(blob, { id: 's', create: false, balance: 6_000 });
+    expect(blob.debts[0]).toMatchObject({ balance: 6_000, minPayment: 1_060 });
+    expect(changes).toContainEqual({ field: 'debts[s].minPayment', before: 1_120, after: 1_060 });
+  });
 
   it('an unchanged link keeps its stamp; a resume restamps to this month', () => {
     const blob = fresh();
@@ -1565,6 +1927,27 @@ describe('fixed expenses: the loan link mirrors the edit dialog', () => {
   });
 });
 
+describe('transactions: the other account', () => {
+  const row = { id: 'x', date: '2026-06-01', description: 'Moved', amount: 1000 };
+  it('stores a valid number on a manual row in one form, changes it and clears it', () => {
+    const blob = structuredClone(fullFixture());
+    addTransaction(blob, { ...row, counterpartyAccountNumber: '1234.56.78903' });
+    const stored = () => blob.dailyTransactions.find((t) => t.id === 'x')!;
+    expect(stored().counterpartyAccountNumber).toBe('12345678903');
+    updateTransaction(blob, { id: 'x', counterpartyAccountNumber: 'NO71 1234 5678 903' });
+    expect(stored().counterpartyAccountNumber).toBe('12345678903');
+    updateTransaction(blob, { id: 'x', counterpartyAccountNumber: null });
+    expect(stored()).not.toHaveProperty('counterpartyAccountNumber');
+  });
+  it('refuses a number that is not valid, and any number on a bank row', () => {
+    const blob = structuredClone(fullFixture());
+    expect(() => addTransaction(blob, { ...row, counterpartyAccountNumber: '12345678901' })).toThrow(/counterpartyAccountNumber must be a valid/);
+    expect(() => updateTransaction(blob, { id: 't1', counterpartyAccountNumber: 'x' })).toThrow(/must be a valid/);
+    blob.dailyTransactions.push({ ...row, id: 'eb-1' });
+    expect(() => updateTransaction(blob, { id: 'eb-1', counterpartyAccountNumber: '12345678903' })).toThrow(/only for a manual/);
+  });
+});
+
 describe('transactions: segment and category clearing', () => {
   const fresh = () => structuredClone(fullFixture());
   it('a oneOff income row is refused', () => {
@@ -1615,6 +1998,81 @@ describe('transactions: outlays', () => {
     expect(row(blob, 't2').outlayRefund?.month).toBe('2026-07');
     markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07', clear: true });
     expect('outlayRefund' in row(blob, 't2')).toBe(false);
+  });
+
+  it('refunds a part, adds the rest later, and settles what the employer refuses', () => {
+    const blob = withOutlay();
+    const full = row(blob, 't2').amount;
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06', amount: 100, ref: '7-2026' });
+    expect(row(blob, 't2').outlayRefund).toEqual({ month: '2026-06', source: 'manual', ref: '7-2026', amount: 100 });
+    expect(() => markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07', amount: full })).toThrow(/more than the/);
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07', amount: 50, settle: true, nowKey: '2026-09' });
+    expect(row(blob, 't2').outlayRefund).toEqual({
+      month: '2026-07', source: 'manual', amount: 50, settled: '2026-09',
+      earlier: [{ month: '2026-06', source: 'manual', ref: '7-2026', amount: 100 }],
+    });
+    expect(() => markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07', settle: true })).toThrow(/nothing open/);
+    // The employer pays the rest after all.
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-08' });
+    expect(row(blob, 't2').outlayRefund?.earlier).toHaveLength(2);
+    expect(row(blob, 't2').outlayRefund?.amount).toBeUndefined();
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-08', clear: true });
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-08', settle: true });
+    expect(row(blob, 't2')).toEqual({ ...row(fresh(), 't2'), outlayOptOut: true });
+  });
+
+  it('the same refund sent twice counts once, by its claim number', () => {
+    const blob = withOutlay();
+    const args = { ids: ['t2'], month: '2026-06', amount: 100, ref: '7-2026' };
+    markOutlaysRefunded(blob, args);
+    const once = structuredClone(row(blob, 't2'));
+    markOutlaysRefunded(blob, args);
+    expect(row(blob, 't2')).toEqual(once);
+    markOutlaysRefunded(blob, { ...args, amount: 120 });
+    expect(row(blob, 't2').outlayRefund).toEqual({ month: '2026-06', source: 'manual', ref: '7-2026', amount: 120 });
+  });
+
+  it('a duplicate id is one id', () => {
+    const blob = withOutlay();
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-05', amount: 100 });
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06' });
+    const changes = markOutlaysRefunded(blob, { ids: ['t2', 't2'], month: '2026-07' });
+    expect(changes).toHaveLength(1);
+    expect(row(blob, 't2').outlayRefund).toEqual({ month: '2026-07', source: 'manual', earlier: [{ month: '2026-05', source: 'manual', amount: 100 }] });
+  });
+
+  it('refuses an amount under 0.01 and keeps the refund', () => {
+    const blob = withOutlay();
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06' });
+    const before = structuredClone(row(blob, 't2'));
+    expect(() => markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06', amount: 0.001 })).toThrow(/at least 0.01/);
+    expect(row(blob, 't2')).toEqual(before);
+  });
+
+  it('a part marked before the payslip is set is not counted twice, in either order', () => {
+    const slip = { month: '2026-06', net: 52_000, reimbursements: [{ ref: '9-2026', amount: 100 }] };
+    const outlayBlob = () => {
+      const b = withOutlay();
+      b.dailyTransactions = b.dailyTransactions.map((t) => (t.id === 't2' ? { ...t, date: '2026-06-01', amount: 200 } : t));
+      return b;
+    };
+    const mark = { ids: ['t2'], month: '2026-06', amount: 100 };
+    const want = { month: '2026-06', source: 'manual', ref: '9-2026', amount: 100 };
+    const first = outlayBlob();
+    markOutlaysRefunded(first, mark);
+    expect(setPayslip(first, slip).report.refunds).toEqual({ matched: [], unmatched: [] });
+    expect(row(first, 't2').outlayRefund).toEqual(want);
+    const second = outlayBlob();
+    setPayslip(second, slip);
+    markOutlaysRefunded(second, mark);
+    expect(row(second, 't2').outlayRefund).toEqual(want);
+  });
+
+  it('refuses arguments that do not go together', () => {
+    const mark = (args: object) => () => markOutlaysRefunded(withOutlay(), { ids: ['t2'], month: '2026-06', ...args });
+    expect(mark({ clear: true, amount: 1 })).toThrow(/clear takes no/);
+    expect(mark({ ids: ['t2', 't1'], amount: 1 })).toThrow(/one outlay/);
+    expect(mark({ settle: true, ref: '1' })).toThrow(/ref belongs/);
   });
 
   it('refuses an unknown id or a row that is not an outlay expense', () => {
@@ -2196,6 +2654,17 @@ describe('salary page writes mirror the app', () => {
     expect(b.jobs![0].endDate).toBeNull();
   });
 
+  it('edit_pension stores the on-call and last-year settings, and only a real change', () => {
+    const b = fresh();
+    const { pension: _p, ...rest } = structuredClone(b);
+    expect(updatePension(b, { otpIncludesOnCall: true, otpUsesLastYearPay: false }, JUNE)).toEqual([]);
+    const changes = updatePension(b, { otpIncludesOnCall: false, otpUsesLastYearPay: true }, JUNE);
+    expect(changes.map((c) => c.field).sort()).toEqual(['pension.otpIncludesOnCall', 'pension.otpUsesLastYearPay']);
+    expect(b.pension).toMatchObject({ otpIncludesOnCall: false, otpUsesLastYearPay: true });
+    const { pension: _q, ...after } = b;
+    expect(after).toEqual(rest);
+  });
+
   it('delete_record kind job clears an OTP scheme linked to the job, as removeJob does', () => {
     const b = fresh();
     b.pension = { ...b.pension!, otpJobId: 'j1' };
@@ -2600,6 +3069,68 @@ describe('goals mirror the goal dialog', () => {
   });
 });
 
+describe('the portfolio account typed in by hand', () => {
+  const DAY = '2026-06-15';
+  const fresh = () => structuredClone(fullFixture());
+  const imported = (type: string, netDeposits?: number) => {
+    const b = fresh();
+    b.assets.portfolio = 400000; // as the import wrote it
+    b.holdings = {
+      provider: 'nordnet', importedAt: '2026-06-01', history: [],
+      accounts: [{ id: '1', type, target: 'portfolio', holdings: [{ name: 'Fond', kind: 'fund', value: 400000, cost: 300000 }], ...(netDeposits === undefined ? {} : { netDeposits, netDepositsAt: '2026-06-01' }) }],
+    };
+    return b;
+  };
+
+  it('the report gives the room and says the values are typed in', () => {
+    const { report } = setPortfolioAccount(fresh(), { type: 'aksjesparekonto', deposits: 320000 }, DAY);
+    expect(report.portfolioAccount).toMatchObject({ typeSource: 'manual', depositsSource: 'manual', deposits: 320000, taxFreeRoom: 320000 });
+  });
+
+  it('an import that knows the deposits wins, and the report says so', () => {
+    const { changes, report } = setPortfolioAccount(imported('Aksjesparekonto', 250000), { type: 'aksjesparekonto', deposits: 320000 }, DAY);
+    expect(changes).toHaveLength(3);
+    expect(report.portfolioAccount).toMatchObject({ typeSource: 'import', depositsSource: 'import', deposits: 250000, depositsAsOf: '2026-06-01', taxFreeRoom: 250000 });
+  });
+
+  it('deposits alone are enough when the import knows the aksjesparekonto', () => {
+    const { report } = setPortfolioAccount(imported('Aksjesparekonto'), { deposits: 320000 }, DAY);
+    expect(report.portfolioAccount).toMatchObject({ typeSource: 'import', depositsSource: 'manual', taxFreeRoom: 320000 });
+  });
+
+  it('one field alone keeps the other; "ordinary" and null clear the deposits; the same values change nothing', () => {
+    const b = fresh();
+    setPortfolioAccount(b, { type: 'aksjesparekonto', deposits: 100 }, DAY);
+    expect(setPortfolioAccount(b, { type: 'aksjesparekonto' }, DAY).changes).toEqual([]);
+    setPortfolioAccount(b, { deposits: 200 }, DAY);
+    expect(b.assets).toMatchObject({ portfolioAccountType: 'aksjesparekonto', portfolioDeposits: 200 });
+    setPortfolioAccount(b, { deposits: null }, DAY);
+    expect('portfolioDeposits' in b.assets).toBe(false);
+    setPortfolioAccount(b, { deposits: 200 }, DAY);
+    setPortfolioAccount(b, { type: 'ordinary' }, DAY);
+    expect('portfolioDeposits' in b.assets).toBe(false);
+    setPortfolioAccount(b, { type: null }, DAY);
+    expect(b.assets).toEqual(fullFixture().assets);
+  });
+
+  it('the deposits are dated the day they are given; the type alone keeps the date', () => {
+    const b = fresh();
+    setPortfolioAccount(b, { type: 'aksjesparekonto', deposits: 100 }, DAY);
+    expect(setPortfolioAccount(b, { type: 'aksjesparekonto' }, '2026-07-01').changes).toEqual([]);
+    expect(b.assets.portfolioDepositsAsOf).toBe(DAY);
+    setPortfolioAccount(b, { deposits: 100 }, '2026-07-01');
+    expect(b.assets.portfolioDepositsAsOf).toBe('2026-07-01');
+    setPortfolioAccount(b, { deposits: null }, '2026-07-02');
+    expect('portfolioDepositsAsOf' in b.assets).toBe(false);
+  });
+
+  it('refuses deposits without an aksjesparekonto, and an empty call', () => {
+    expect(() => setPortfolioAccount(fresh(), { deposits: 1 }, DAY)).toThrow(/only for an aksjesparekonto/);
+    expect(() => setPortfolioAccount(fresh(), { type: 'ordinary', deposits: 1 }, DAY)).toThrow(/only for an aksjesparekonto/);
+    expect(() => setPortfolioAccount(fresh(), {}, DAY)).toThrow(/give type or deposits/);
+  });
+});
+
 describe('housing writes mirror the Bolig and asset pages', () => {
   const fresh = () => structuredClone(fullFixture());
 
@@ -2690,10 +3221,14 @@ describe('balance history mirrors the history manager', () => {
     expect(b.balanceSnapshots?.['2026-06']).toMatchObject({ source: 'manual', assets: { houseValue: 4100000 }, transition: { currentHouseValue: 4100000 } });
   });
 
-  it('with no snapshots at all the month starts from today\'s state', () => {
+  it('with no snapshots at all the month starts from today\'s state, without the companies and the pension from abroad', () => {
     const b = fresh();
     b.balanceSnapshots = {};
+    b.assets.companies = { value: 900000, wealthShares: 0, wealthOther: 0 };
+    b.pension!.foreignPensions = [{ id: 'a', name: 'IRA', country: 'USA', kind: 'account', amount: 100000, startAge: 67, growthRate: 5, payoutYears: 10, tax: 'free' }];
     setHistoryMonth(b, { month: '2026-01' }, NOW);
+    expect(b.balanceSnapshots['2026-01'].assets).not.toHaveProperty('companies');
+    expect(b.balanceSnapshots['2026-01'].pension).not.toHaveProperty('foreignPensions');
     expect(b.balanceSnapshots['2026-01']).toMatchObject({ source: 'manual', v: 2, assets: { portfolio: 500000, houseDebt: 2500000 } });
   });
 
@@ -2839,5 +3374,105 @@ describe('edit_debts debt and an unknown payment', () => {
     const b = flagged();
     upsertDebt(b, { id: 'd1', create: false, balance: 150000 });
     expect(b.debts!.find((d) => d.id === 'd1')?.minPaymentUnknown).toBe(true);
+  });
+});
+
+describe('restore defaults takes the "set by you" mark away, as the pages do', () => {
+  const marked = (paths: string[]) => {
+    const b = structuredClone(fullFixture());
+    b.touched = Object.fromEntries(['assets.crypto', ...paths].map((p) => [p, '2026-05']));
+    return b;
+  };
+  const LEFT = { 'assets.crypto': '2026-05' };
+
+  it('the portfolio tax rates', () => {
+    const b = marked(['assets.taxRate', 'assets.cryptoTaxRate']);
+    b.assets = { ...b.assets, taxRate: 10, cryptoTaxRate: DEFAULT_TAX_RATES.cryptoTaxRate };
+    const changes = updateAsset(b, { restoreTaxRateDefaults: true });
+    expect(b.assets).toMatchObject({ taxRate: DEFAULT_TAX_RATES.stockTaxRate, cryptoTaxRate: DEFAULT_TAX_RATES.cryptoTaxRate });
+    expect(b.touched).toEqual(LEFT);
+    expect(changes.map((c) => c.field)).toEqual(['assets.taxRate', 'touched.assets.taxRate', 'touched.assets.cryptoTaxRate']);
+    expect(() => updateAsset(b, { restoreTaxRateDefaults: true, taxRate: 5 })).toThrow(/do not also give taxRate/);
+  });
+
+  it('the flat tax rate, the assumptions, the pension and the employer cost', () => {
+    const flat = marked(['customTaxRatePct']);
+    updateSettings(flat, { region: 'generic', customTaxRatePct: 12 });
+    updateSettings(flat, { restoreCustomTaxRateDefault: true });
+    expect(flat).toMatchObject({ customTaxRatePct: DEFAULT_TAX_RATES.customTaxRatePct, touched: LEFT });
+    expect(() => updateSettings(flat, { restoreCustomTaxRateDefault: true, customTaxRatePct: 5 })).toThrow(/do not also give/);
+    expect(() => updateSettings(fullFixture(), { region: 'no', restoreCustomTaxRateDefault: true })).toThrow(/region "generic"/);
+
+    const growth = marked(['growthReturnRate', 'savingsTargetPercent']);
+    updateAssumptions(growth, { restoreDefaults: true });
+    expect(growth.touched).toEqual(LEFT);
+    const pension = marked(['pension.otpGrowthRate']);
+    updatePension(pension, { restoreAssumptionDefaults: true });
+    expect(pension.touched).toEqual(LEFT);
+    const cost = marked(['employerCostConfig.payrollTaxPct', 'billingConfig.utilizationPct']);
+    updateEmployerCost(cost, { restoreDefaults: true }, SOLVED);
+    expect(cost.touched).toEqual(LEFT);
+  });
+});
+
+describe('edit_pension foreignPensions', () => {
+  const income = { name: 'State pension', country: 'UK', kind: 'income' as const, amount: 5000, per: 'month' as const, startAge: 68, tax: 'pension' as const };
+  it('keeps a row given with its id, deletes one left out, and [] drops the field', () => {
+    const b = fullFixture();
+    updatePension(b, { foreignPensions: [income, { ...income, name: 'Other' }] }, JUNE);
+    const [first] = b.pension!.foreignPensions!;
+    updatePension(b, { foreignPensions: [{ ...first, amount: 6000 }] }, JUNE);
+    expect(b.pension!.foreignPensions).toEqual([{ ...first, amount: 6000 }]);
+    updatePension(b, { foreignPensions: [] }, JUNE);
+    expect(b.pension).not.toHaveProperty('foreignPensions');
+  });
+  it('refuses a row whose fields do not go together, and saves nothing', () => {
+    const b = fullFixture();
+    const before = JSON.stringify(b);
+    const refused = (row: object, msg: RegExp) => expect(() => updatePension(b, { foreignPensions: [{ ...income, ...row }] }, JUNE)).toThrow(msg);
+    refused({ id: 'nope' }, /no row with id/);
+    refused({ per: undefined }, /needs per/);
+    refused({ growthRate: 5 }, /only for kind account/);
+    refused({ kind: 'account', per: undefined }, /needs growthRate and payoutYears/);
+    refused({ tax: 'percent' }, /taxPct/);
+    refused({ taxPct: 10 }, /taxPct/);
+    refused({ country: ' ' }, /name and country/);
+    expect(JSON.stringify(b)).toBe(before);
+  });
+});
+
+describe('an expense that follows a loan that stops being serial', () => {
+  const serial = () => {
+    const b = structuredClone(fullFixture());
+    b.assets = { ...b.assets, houseDebt: 3_000_000, coOwners: [] };
+    b.housingMode = 'homeowner';
+    b.homeowner = { ...b.homeowner!, rente: 5, loanType: 'serial', termingebyr: 50, nedbetalingstid: 25, nedbetalingstidAsOf: '2026-12', currentMortgageBalanceAsOf: '2026-12', notifiedRate: undefined };
+    b.debts = [{ id: 'd', name: 'Car', type: 'consumer', balance: 100_000, rate: 6, minPayment: 2_500, loanType: 'serial' }];
+    b.fixedExpenses = [
+      { id: 'e', name: 'Mortgage', amount: 22_600, destinationKind: 'mortgage', followsLoan: true, lastPostedMonth: '2026-12' },
+      { id: 'c', name: 'Car loan', amount: 2_500, destinationKind: 'debt', debtId: 'd', followsLoan: true, lastPostedMonth: '2026-12' },
+    ];
+    return b;
+  };
+
+  it('gets the annuity payment as a fixed amount, which can then be changed', () => {
+    const b = serial();
+    const changes = updateCurrentMortgage(b, { loanType: 'annuity' }, '2026-12');
+    expect(b.fixedExpenses[0]).toEqual({ id: 'e', name: 'Mortgage', amount: 17_588, destinationKind: 'mortgage', lastPostedMonth: '2026-12' });
+    expect(changes.map((c) => c.field)).toEqual(expect.arrayContaining(['fixedExpenses[e].amount', 'fixedExpenses[e].followsLoan']));
+    expect(b.fixedExpenses[1].followsLoan).toBe(true);
+    updateFixedExpense(b, { id: 'e', amount: 17_600 }, '2026-12');
+    expect(b.fixedExpenses[0].amount).toBe(17_600);
+    const kept = serial();
+    updateCurrentMortgage(kept, { termingebyr: 60, loanType: 'serial' }, '2026-12');
+    expect(kept.fixedExpenses).toEqual(serial().fixedExpenses);
+  });
+
+  it('gets the debt\'s own payment', () => {
+    const b = serial();
+    const changes = upsertDebt(b, { id: 'd', create: false, loanType: 'annuity', minPayment: 2_100 });
+    expect(b.fixedExpenses[1]).toEqual({ id: 'c', name: 'Car loan', amount: 2_100, destinationKind: 'debt', debtId: 'd', lastPostedMonth: '2026-12' });
+    expect(changes.map((c) => c.field)).toContain('fixedExpenses[c].followsLoan');
+    expect(b.fixedExpenses[0].followsLoan).toBe(true);
   });
 });

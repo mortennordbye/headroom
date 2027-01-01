@@ -330,6 +330,7 @@ export function getDemoData(): Partial<ExportPayload> {
       [monthsAgo(2)]: { gross: 69200, net: 47000, tax: 22200, base: 62000, holidayPay: 8304 },
     },
     netWorthHistory,
+    netWorthHistoryDeductions: {},
     balanceSnapshots,
     savingsTargetPercent: 20,
 
@@ -471,6 +472,7 @@ export function getDemoData(): Partial<ExportPayload> {
       { id: 'demo-ot-4', date: dayMonthsAgo(6, 9), hours: 6, amount: 3900, jobId: 'demo-job-3' },
       { id: 'demo-ot-5', date: dayMonthsAgo(9, 25), hours: 10, amount: 6500, jobId: 'demo-job-3' },
     ],
+    billedHours: [],
     // Actual hours worked against the 37.5 contracted, so the hours-vs-contract
     // comparison has a real spread instead of a single flat month.
     hoursSnapshots: [

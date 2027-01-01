@@ -18,7 +18,7 @@ const ctx = {
   visibleBudgetTransactions: [],
   categoryBudgets: { groceries: 4_000 } as Record<string, number>,
   setCategoryBudget: vi.fn(),
-  formatCurrency: (n: number) => `${Math.round(n)} kr`,
+  formatCurrencyShort: (n: number) => `${Math.round(n)} kr`,
   reconciliation: { envelopedCategories: new Set<string>() },
 };
 

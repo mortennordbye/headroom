@@ -100,9 +100,9 @@ describe('planned dividends (MCP)', () => {
     expect(netMonthlyFor(blob, '2030-06') - before).toBe(v.toMe.net);
     expect(effectiveIncome(blob, '2030-07')).toBe(netMonthlyFor(blob, '2030-07'));
     // A yearly view (one month × 12) leaves the one-time dividend out.
-    expect(projectionIncome(blob, '2030-06')).toBe(before);
-    // Nor is it normal income in the 12-month mean.
     const plain = withStructure();
+    expect(projectionIncome(blob, '2030-06')).toBe(projectionIncome(plain, '2030-06'));
+    // Nor is it normal income in the 12-month mean.
     expect(incomeStats(blob, '2030-07')).toEqual(incomeStats(plain, '2030-07'));
   });
 

@@ -9,7 +9,7 @@ import { dateFnsLocale } from '../../i18n/locale';
  * that a running total hides. Pure CSS grid, so it uses the theme tokens directly.
  */
 export default function SpendingHeatmap() {
-  const { t, lang, currentMonth, visibleBudgetTransactions: dailyTransactions, formatCurrency } = useFinance();
+  const { t, lang, currentMonth, visibleBudgetTransactions: dailyTransactions, formatCurrencyShort: formatCurrency } = useFinance();
   const locale = dateFnsLocale(lang);
 
   const { cells, max, leadOffset } = useMemo(() => {
@@ -50,7 +50,7 @@ export default function SpendingHeatmap() {
             <div
               key={c.key}
               className="aspect-square rounded-[4px] grid place-items-center text-[10px] font-mono"
-              style={{ background: bg, color: intensity > 0.5 ? 'var(--text-1)' : 'var(--text-3)' }}
+              style={{ background: bg, color: c.spent > 0 ? 'var(--text-1)' : 'var(--text-3)' }}
               title={c.spent > 0 ? `${format(new Date(c.key + 'T00:00:00'), 'd. MMM', { locale })}: ${formatCurrency(c.spent)}` : format(new Date(c.key + 'T00:00:00'), 'd. MMM', { locale })}
               aria-label={`${format(new Date(c.key + 'T00:00:00'), 'd MMM', { locale })} — ${formatCurrency(c.spent)}`}
             >

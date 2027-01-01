@@ -107,36 +107,36 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Oversikt | `get_overview` | read | net worth at a glance, open questions, recommendations | `overview` (default), `questions`, `recommendations` |  |
 | Månedlig arbeid | `monthly_work` | write | run the month, answer its questions, savings plan buttons | `run` (`run`); `answer_catch_up` (`catch_up`); `resolve_gain_review` (`gain_review`); `create_plan_transfers`; `sync_plan_amounts` |  |
 | Budsjett | `get_budget` | read | a month's plan, can-spend, cash flow, spending | `summary`, `spending` |  |
-| Budsjett | `edit_budget` | write | fixed expenses, category budgets, a month's income | `create`, `update` of `fixed_expense`; `set_category_budget` (`category_budget`); `set_month_income` (`month_income`) | `fixed_expense` |
+| Budsjett | `edit_budget` | write | fixed expenses, category budgets, a month's income, suggestions | `create`, `update` of `fixed_expense`; `set_category_budget` (`category_budget`); `set_month_income` (`month_income`); `dismiss_suggestion` (`suggestion`) | `fixed_expense` |
 | Transaksjoner | `query_transactions` | read | search transactions, templates, rules | `transactions` (default), `templates`, `rules` |  |
-| Transaksjoner | `edit_transactions` | write | transactions, categories, refunds, rules, templates | `create`, `update` of `transaction`, `transaction_template`; `set_category` (`categorize`); `mark_refunded` (`refund`); `add_rule` (`rule`) | `transaction`, `rule`, `transaction_template` |
+| Transaksjoner | `edit_transactions` | write | transactions, categories, refunds, rules, templates | `create`, `update` of `transaction`, `transaction_template`; `set_category` (`categorize`); `recategorize`; `mark_refunded` (`refund`); `add_rule` (`rule`) | `transaction`, `rule`, `transaction_template` |
 | Sparing | `get_savings` | read | emergency fund, goal progress | one view |  |
 | Sparing | `edit_savings` | write | goals, transfers, savings plan, accounts, buffer earmarks | `create`, `update` of `goal`, `savings_transfer`, `savings_allocation`, `savings_account`; `set_month_override` (`month_override`); `set_buffer_earmarks` (`buffer_earmarks`) | `goal`, `savings_transfer`, `savings_allocation`, `savings_account` |
 | Gjeld | `get_debts` | read | debts, payoff plan | one view |  |
 | Gjeld | `edit_debts` | write | debts other than the mortgage | `create`, `update` of `debt` | `debt` |
-| Lønn | `get_income` | read | salary, tax, history, payslips | `summary`, `history`, `payslips` |  |
-| Lønn | `edit_income` | write | jobs, salary, bonus, overtime, hours, payslips, tax card, payday | `create`, `update` of `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`; `set_payslip` (`payslip`); `set_tax_card` (`tax_card`); `set_payday` (`payday`) | `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`, `payslip` |
+| Lønn | `get_income` | read | salary, tax, history, payslips, billed hours | `summary`, `history`, `payslips`, `billing` |  |
+| Lønn | `edit_income` | write | jobs, salary, bonus, commission, overtime, hours, billed hours, payslips, tax card, payday | `create`, `update` of `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`, `billed_hours`; `set_payslip` (`payslip`); `set_tax_card` (`tax_card`); `set_payday` (`payday`) | `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`, `billed_hours`, `payslip` |
 | Bolig | `get_housing` | read | mortgage, borrowing capacity, residences | `mortgage`, `home` (default), `residences` |  |
 | Bolig | `edit_mortgage` | write | mortgage, loan checks, mode, sale, co-owners, BSU mark | `update_mortgage` (`current_mortgage`); `update_loan_check` (`loan_check`); `update_borrowing_check` (`borrowing_check`); `set_capacity_overrides` (`capacity_overrides`); `set_mode` (`housing_mode`); `update_transition` (`transition`); `set_co_owners` (`co_owners`); `set_bsu_used` (`bsu_used`) |  |
-| Bolig | `edit_residences` | write | residences, second-home scenarios | `create`, `update` of `residence`, `second_home_scenario` | `residence`, `second_home_scenario` |
+| Bolig | `edit_residences` | write | residences, completed move, second-home scenarios | `create`, `update` of `residence`, `second_home_scenario`; `complete_move` (`move`) | `residence`, `second_home_scenario` |
 | Formue | `get_assets` | read | balances with ids, history, projection, holdings | `summary`, `projection`, `holdings` |  |
-| Formue | `edit_assets` | write | today's balances, past months | `update_balances` (`balances`); `set_history_month` (`history_month`) | `history_month`, `all_history` |
+| Formue | `edit_assets` | write | today's balances, portfolio account, balance check, past months | `update_balances` (`balances`); `set_portfolio_account` (`portfolio_account`); `confirm_balances` (`balance_check`); `set_history_month` (`history_month`); `fill_history` (`history_fill`) | `history_month`, `all_history` |
 | Pensjon | `get_pension` | read | pension estimate | one view |  |
 | Pensjon | `edit_pension` | write, one action | pension settings | none: its fields sit at the top |  |
 | Prognose | `get_forecast` | read | net-worth forecast | one view |  |
 | Selskaper | `get_companies` | read | structure, dividends, plans | `structure`, `dividends`, `plans` |  |
 | Selskaper | `edit_companies` | write | companies, owners, ownership, plans | `create`, `update` of `owned_company`, `company_owner`, `company_plan`; `set_ownership` (`company_ownership`) | `owned_company`, `company_owner`, `company_ownership`, `company_plan` |
-| Selskapsmodell | `get_company_model` | read | company model, employer cost | `model` (default), `employer_cost` |  |
+| Selskapsmodell | `get_company_model` | read | company model, employer cost | `model` (default), `cash`, `employer_cost` |  |
 | Selskapsmodell | `edit_company_model` | write | model settings, employer cost, quick setup, calibration | `update_model_settings` (`model_settings`); `update_employer_cost` (`employer_cost`); `quick_setup` (`quick_setup`); `calibrate` (`calibrate`) |  |
-| Selskapsmodell | `edit_company_model_rows` | write | groups, cost lines | `create`, `update` of `company_group`, `company_cost_line` | `company_group`, `company_cost_line` |
+| Selskapsmodell | `edit_company_model_rows` | write | groups, cost lines, a new hire | `create`, `update` of `company_group`, `company_cost_line`; `set_new_hire` (`company_hire`) | `company_group`, `company_cost_line` |
 | Beregn | `simulate` | read | what-if for mortgage, debt and company; saves nothing | `what_if`, `company` |  |
 | Innstillinger | `get_settings` | read | settings | one view |  |
-| Innstillinger | `edit_settings` | write | settings, assumptions, forecast scenarios, profile, AI notes | `update_settings` (`settings`); `update_assumptions` (`assumptions`); `update_forecast_scenarios` (`forecast_scenarios`); `set_profile` (`profile`); `set_ai_context` (`ai_context`) |  |
+| Innstillinger | `edit_settings` | write | settings, assumptions, forecast scenarios, profile, AI notes, reminders | `update_settings` (`settings`); `update_assumptions` (`assumptions`); `update_forecast_scenarios` (`forecast_scenarios`); `set_profile` (`profile`); `set_ai_context` (`ai_context`); `show_tips_again`; `set_reminder` (`reminder`) |  |
 | Bank | `get_bank` | read | banks, accounts, sync log | one view |  |
-| Bank | `bank` | write | sync now, daily sync, account names | `sync`; `set_auto_sync` (`auto_sync`); `rename_account` (`bank_account`) | `bank_account_data` |
+| Bank | `bank` | write | sync now, account numbers on older rows, daily sync, account names | `sync`; `fill_older_rows`; `set_auto_sync` (`auto_sync`); `rename_account` (`bank_account`) | `bank_account_data` |
 | Bank | `disconnect_bank` | write, one action | forget a bank connection | none: its fields sit at the top |  |
 | Import | `import_data` | write | Nordnet and Skatteetaten files | `holdings` (`holdings`); `skatteetaten` (`skatteetaten`) |  |
-| Historikk | `get_history` | read | revisions, a past revision, year review | `revisions`, `revision`, `year_review` |  |
+| Historikk | `get_history` | read | revisions, a past revision, year review, history gaps | `revisions`, `revision`, `year_review`, `history_gaps` |  |
 | Historikk | `undo` | write | undo a change, restore a revision | `undo` (`revision`); `restore` (`revision`) |  |
 | Rådata | `get_raw_data` | read | all stored data, the escape hatch | one view |  |
 | Markedsdata (if its tools are shown) | `get_home_valuation` | read, off by default | home value | one view |  |
@@ -156,11 +156,12 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | `savings_allocation` | `id` | a savings-plan row; transfers already made from it stay. |
 | `savings_account` | `id` | a savings account. |
 | `debt` | `id` | a debt that is not the mortgage. |
-| `job` | `id` | a job with its salary, bonus, overtime and hours rows (OTP already posted for them stays); an OTP scheme linked to it falls back to every job's pay. To record that you left a job, use edit_income update with its endDate instead. |
+| `job` | `id` | a job with its salary, bonus, overtime, hours and billed-hours rows (OTP already posted for them stays); an OTP scheme linked to it falls back to every job's pay. To record that you left a job, use edit_income update with its endDate instead. |
 | `salary` | `id` | a salary entry. |
 | `bonus` | `id` | a bonus; OTP already posted for it stays, and the same row typed in again takes over what was posted for it. |
 | `overtime` | `id` | an overtime row; OTP as for a bonus. |
 | `hours_snapshot` | `id` | an hours row. |
+| `billed_hours` | `id` | a billed-hours row. |
 | `payslip` | `month` | one month's stored payslip; the month's income override stays (edit_budget action set_month_income with clear: true removes it). |
 | `residence` | `id` | a home in the residence history. |
 | `second_home_scenario` | `id` | a second-home scenario. |
@@ -175,6 +176,15 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | `bank_account_data` | `key`, `confirm` | Settings › bank, «Slett kontoens data»: every transaction of an account no longer in a bank connection (key = the rows' account; get_bank lists the connected ones, which are refused), and the account's name. Bank rows are remembered as deleted, so a sync does not bring them back. Needs confirm: true after the user agreed. |
 <!-- END tools -->
 
+Every edit the app offers has a tool, except these, which are left out on purpose:
+
+- What needs a secret or the user's consent in a browser: the bank key, the bank
+  application ID and redirect URL, a new bank link (BankID), and the password on or off.
+- Server setup and what deletes everything: housing market data on or off (off
+  wipes it), wiping all data and restoring a backup.
+- What belongs to one browser: push notifications on a device and their quiet hours.
+- Pure screen state: hidden menu items, hiding one tip, chart switches, demo mode, the guide.
+
 Notes on a few of them:
 
 - `disconnect_bank` is «Koble fra»: the server forgets the connection and the
@@ -186,7 +196,13 @@ Notes on a few of them:
 - `edit_residences` `create` of a `second_home_scenario` starts from the panel's defaults, named «Scenario n»,
   with the rate set to the policy rate + 2 points (when known) and the
   appreciation to the house growth assumption. The equity share is a fraction
-  (0-1) and is clamped, as in the panel.
+  (0-1) and is clamped, as in the panel. `homeUse` and the fields after it say how the user uses the
+  home and decide its tax; a scenario without them is a home that is only let.
+- `edit_residences` action `complete_move` finishes a move as the Bolig page's
+  «Fullfør flyttingen» does: the sold home gets its end date and sale price, the
+  new home becomes the current one, and the home value, mortgage, co-owners and
+  housing mode follow it. Stored months stay. It runs only in the
+  `transitioning` mode, so a repeated call changes nothing.
 - `edit_transactions` action `set_category` and `delete_record` kind `transaction` with `ids` are the transaction
   log's bulk actions: every id must exist, or nothing changes. The category
   marks the rows as a manual choice; bank rows deleted are remembered as deleted,
@@ -231,6 +247,11 @@ Notes on a few of them:
   removes only a month entered by hand; `delete_record` kind `all_history` (with
   `confirm: true`) keeps only this month. The
   net-worth figure the app recorded for a month is left as the app leaves it.
+- `edit_assets` action `fill_history` is the history manager's "Fill in" dialog:
+  it stores estimated debts for past months recorded without them, and what must
+  come out of months with only a total (debt, a co-owner's part). `get_history`
+  view `history_gaps` lists the months, the proposal and the questions the user
+  must answer first. Recorded figures stay, and one call is one revision.
 - `edit_mortgage` action `set_co_owners` replaces the whole co-owner list of the current home (the shares
   must validate together). Home value and loan stay the full amounts; the user's
   share is what the co-owners leave. Stored snapshots are rewritten from each
@@ -251,7 +272,10 @@ Notes on a few of them:
 - Outlays: `segment: "outlay"` on an expense is money paid for the employer, open
   until `edit_transactions` action `mark_refunded`; on income it is the refund of one. Both leave
   spending, cashflow and the savings rate. `get_budget` view `spending` lists the open
-  ones (`openOutlays`). A refund counts in its `month` (default: the month of the
+  ones (`openOutlays`). `amount` refunds a part of one outlay and the rest stays
+  open (`refunded` and `remaining` on the row); `settle: true` says the employer
+  pays no more, and the rest becomes ordinary spending in the month of the
+  purchase. A refund counts in its `month` (default: the month of the
   last payday): when that month's income is an imported payslip's net (the stored
   income equals the payslip net), the refunded total, less refunds that came as
   their own deposit that month, is taken out of it, because the payslip includes
@@ -264,12 +288,12 @@ Notes on a few of them:
 - `edit_savings` action `set_month_override` takes only the current or a later month. For the
   current month it also corrects the balances of transfers that already posted.
 - `edit_income` `create` of a `salary` requires an existing `jobId`; a `bonus`,
-  `overtime` or `hours_snapshot` checks it when given. On their `update`
+  `overtime` or `hours_snapshot` checks it when given, and a `bonus` of type `commission` and `billed_hours` require it. On the `update` of a `bonus`, `overtime` or `hours_snapshot`
   `jobId: null` makes a row unassigned, and a job id assigns it.
 - `edit_income` `create` of a `job` mirrors the job dialog: a new current job ends every earlier current
   job the month before it starts (`endPreviousJobs: false` keeps them), and
   `initialSalary` also records a salary entry. `delete_record` kind `job` also deletes the
-  job's salary, bonus, overtime and hours rows and moves an OTP scheme linked to
+  job's salary, bonus, overtime, hours and billed-hours rows and moves an OTP scheme linked to
   it to every job's pay, as the app does.
 - `edit_income` action `set_payslip` stores one month's payslip figures and sets that month's income
   override to the net pay, as the payslip import does. `delete_record` kind `payslip` leaves
@@ -278,12 +302,17 @@ Notes on a few of them:
   of the month's income, and are matched to open outlays paid on or before the
   month's payday (the nominal day the app shows, no weekend shift; the month's
   end without a payday): same amount first, else the smallest set that adds
-  up. The matched outlays are marked refunded (source `payslip`). Omitted, the
+  up. The matched outlays are marked refunded (source `payslip`). A line that
+  may be a part refund is never matched on its own: `suggested` names the outlay
+  when only one fits, and `mark_refunded` with `amount`, `ref` and `month` records it. A refund marked by
+  hand that month without `ref` that has a line's amount is that line and gets its
+  `ref`; when more than one could be it, or the outlay has that amount
+  under another `ref` or month, the line stays in `unmatched`. Omitted, the
   lines already stored for the month stay and nothing is matched again; `[]`
   says the slip has none and `null` removes them. When lines are replaced or
   removed, the month's earlier payslip matches are opened first. The result
   is `{ ok, rev, changedFields, refunds, reopened, undo }`: `refunds` is
-  `{ matched, unmatched }` (null when no lines were given) and `reopened` the
+  `{ matched, unmatched, suggested? }` (null when no lines were given) and `reopened` the
   ids of earlier matches open again. It no longer has the before/after
   `changed` list that other write tools return.
 - `edit_income` action `set_tax_card` takes a table number Skatteetaten publishes or a percent; the
@@ -293,11 +322,15 @@ Notes on a few of them:
   month end then adds to next month (from recorded months only; overspending
   does not carry). `get_budget` view `summary` shows it as the envelope's `carried`.
 - `edit_pension` takes the Pension page's ranges (rates in percent, IPS up to
-  the yearly cap). A change to which pay the OTP counts applies from the next
-  unposted month, so the auto-post record is rebased, as on the page. Switching
+  the yearly cap). A change to which pay the OTP counts (bonuses, overtime,
+  on-call, the job link, last year's pay as the base) applies from the next
+  unposted month, so the auto-post record is rebased, as on the page. Last year's
+  pay (`otpUsesLastYearPay`) moves bonuses and overtime to the year after, so a
+  switch in the middle of a year can count one in two years or in none. Switching
   an auto-post on stamps this month: the first contribution posts next month and
   the months it was off are not caught up. It is refused when the page disables
-  the switch (no salary or OTP rate, no IPS contribution). The birth year is
+  the switch (no salary or OTP rate, no IPS contribution). `foreignPensions` replaces the whole list of pension from
+  abroad (accounts and lifelong pensions, amounts in kroner); a row left out is deleted and named in `warning`. The birth year is
   refused when the profile has a birth date (use `edit_settings` action `set_profile`); the stored year
   is accepted as a no-op. In one call the rates apply before the OTP base
   rebase. The auto-post switches, the OTP base and the OTP rates (and
@@ -395,7 +428,8 @@ app's order:
    hand never change;
 3. post every rule due for exactly one month, as the app does silently on open.
    A rule due for two months or more posts nothing and comes back as a catch-up
-   question. A portfolio posting leaves the gain-review question;
+   question. While one waits on a loan, nothing posts to that loan: its other
+   payments wait too and post with the answer. A portfolio posting leaves the gain-review question;
 4. remove a buffer builder that reached its target;
 5. save this month's (Oslo time) `netWorthHistory` and `balanceSnapshots` entries.
 
@@ -422,7 +456,12 @@ app open after a run does not rewrite them. If the flags cannot be computed, the
 read still answers without them.
 `monthly_work` action `answer_catch_up` mirrors the app's prompt: `all` posts every due month, `one`
 posts one month and skips the rest; it asks for `monthly_work` action `run` first when a
-one-month posting has not run yet.
+one-month posting has not run yet. Several questions on one loan (`answerTogether`) are answered in
+one call, with `answers: [{ ruleId, choice }]` or `all: true`: they post in one calculation, together
+with the loan's other due payments (`alsoPosts`). A part of them is refused and the missing ones are
+named. Until the answer, every write that changes a payment on the loan (amount, pause, loan, plan row, a
+delete) or the loan's balance, rate or terms is refused with the question named (`assertWaitingLoansKept`,
+called for every write in `mcp/tools/write.ts`); `undo` works as always. `monthlyWorkReason` also names a loan that waits for an answer, when nothing else is due.
 
 Write tools are annotated `destructiveHint`/`idempotentHint` so clients can prompt
 for confirmation. They change exactly one blob slice (the mirroring cases

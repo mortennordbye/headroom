@@ -24,7 +24,7 @@ export default function LoginScreen() {
   return (
     <div className="min-h-[100dvh] grid place-items-center px-6" style={{ background: 'var(--bg)' }}>
       <form onSubmit={submit} className="w-full max-w-[340px] flex flex-col items-center gap-5">
-        <span className="w-12 h-12 rounded-[14px] grid place-items-center text-[var(--forest)]"
+        <span className="w-12 h-12 rounded-[14px] grid place-items-center text-[var(--forest-light)]"
           style={{ background: 'color-mix(in srgb, var(--forest) 16%, transparent)' }}>
           <Lock size={22} />
         </span>

@@ -1,9 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
 import { format } from 'date-fns';
 import { AlertTriangle, TrendingUp, Edit2, X } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance } from '../context/FinanceContext';
 import { parseLocaleNumber } from '../lib/validators';
 import { currentMonthKey } from '../lib/date';
+import { textOnFill } from '../lib/chartColors';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 
@@ -131,11 +133,12 @@ export default function SmartRecommendations() {
     savingsMonthOverrides,
     setSavingsMonthOverride,
     planMonthlySaving,
-    formatCurrency,
+    formatCurrencyShort: formatCurrency,
     formatCurrencyShort,
     effectiveIncome,
     lang,
   } = useFinance();
+  const { fmtPct } = usePct();
 
   const [editingPct, setEditingPct] = useState(false);
   const [pctDraft, setPctDraft] = useState('');
@@ -166,8 +169,8 @@ export default function SmartRecommendations() {
   // real bills; saving is not one of them, so it stays inside the pool.
   //
   // This MUST be the same denominator calcRecommendations divides by
-  // (src/lib/calculations.ts `base`). It used to be `totalResidual`, which
-  // subtracts the savings contributions too — so typing a figure into a pill
+  // (src/lib/calculations.ts `base`). It used to
+  // subtract the savings contributions too — so typing a figure into a pill
   // wrote a percentage against a smaller pool and came back inflated, by ~3x
   // once most of the target was automated. `plannedSaving + recommendedSpending`
   // equals `base` exactly, which is what makes the pills a clean two-way split.
@@ -233,9 +236,14 @@ export default function SmartRecommendations() {
     ? t.savingsAllocation.unallocated.replace('{amount}', formatCurrency(unfunded))
     : undefined;
 
+  // The advice to save at least 30 % is only for a plan that saves less: a higher
+  // target, or transfers that already reach it, make the two figures equal.
+  // Each transfer is rounded to whole kroner, so a few kroner is not a shortfall.
+  const savingBelowFloor = conservativeMode && suggestedInvestment - recommendedInvestment > 5;
+
   return (
     <Card data-tour="budget-plan" padding="none" className="p-5 md:p-7">
-      {conservativeMode && conservativeNudgeDismissedMonth !== format(currentMonth, 'yyyy-MM') && (
+      {savingBelowFloor && conservativeNudgeDismissedMonth !== format(currentMonth, 'yyyy-MM') && (
         <div className="mb-4 flex items-center gap-2 border bg-[var(--warning-bg)] border-[color-mix(in_srgb,var(--warning)_30%,transparent)] rounded-[6px] px-4 py-2.5 text-[12px] text-[var(--warning)] font-medium">
           <AlertTriangle size={13} className="shrink-0" />
           <span className="flex-1">{conservativeReason === 'volatility' ? t.volatileIncomeWarning : t.conservativeWarning}</span>
@@ -256,7 +264,7 @@ export default function SmartRecommendations() {
         <div>
           <div className="flex items-center gap-2">
             <TrendingUp size={13} className="text-[var(--text-2)]" />
-            <SectionLabel>{t.smartRecommendations}</SectionLabel>
+            <SectionLabel as="h2">{t.smartRecommendations}</SectionLabel>
           </div>
           {recordedMonthCount > 0 && (
             <p className="text-[11px] text-[var(--text-2)] mt-1 ml-5">
@@ -285,8 +293,8 @@ export default function SmartRecommendations() {
             </div>
           ) : (
             <button onClick={() => setEditingPct(true)} className="flex items-center gap-1 group">
-              <span className="text-[13px] font-bold font-mono text-[var(--forest-light)]">{Math.round(savingsTargetPercent)}%</span>
-              <Edit2 size={11} className="text-[var(--text-2)] opacity-0 group-hover:opacity-100 transition-opacity" />
+              <span className="text-[13px] font-bold font-mono text-[var(--forest-light)]">{fmtPct(savingsTargetPercent, 0)}</span>
+              <Edit2 size={11} className="text-[var(--text-2)] row-action" />
             </button>
           )}
         </div>
@@ -313,7 +321,7 @@ export default function SmartRecommendations() {
               onCommit={handleSavingEdit}
               note={unfundedNote}
               readOnly={isPastMonth}
-              hint={paydownFloorHint ?? (conservativeMode && suggestedInvestment > recommendedInvestment
+              hint={paydownFloorHint ?? (savingBelowFloor
                 ? `${t.common.recommended}: ${formatCurrency(savingsContributions + planPaydown + suggestedInvestment)}`
                 : undefined)}
             />
@@ -355,7 +363,7 @@ export default function SmartRecommendations() {
                   style={{
                     width: `${pct}%`,
                     background: entry.color,
-                    color: 'var(--bg)',
+                    color: textOnFill(entry.color),
                     opacity: focusSlice === null || focusSlice === i ? 1 : 0.4,
                     cursor: 'pointer',
                   }}
@@ -374,7 +382,7 @@ export default function SmartRecommendations() {
                       }}
                     />
                   )}
-                  <span className="relative">{pct >= 10 ? `${pct.toFixed(0)}%` : ''}</span>
+                  <span className="relative">{pct >= 10 ? fmtPct(pct, 0) : ''}</span>
                 </div>
               );
             })}
@@ -400,7 +408,7 @@ export default function SmartRecommendations() {
                 </div>
                 <div className="flex items-center gap-2 shrink-0 tabular-nums">
                   <span className="text-[12px] font-mono text-[var(--text-1)]">{formatCurrencyShort(entry.value)}</span>
-                  <span className="text-[10px] text-[var(--text-3)] w-8 text-right">{slicePct(entry.value).toFixed(0)}%</span>
+                  <span className="text-[10px] text-[var(--text-3)] w-8 text-right">{fmtPct(slicePct(entry.value), 0)}</span>
                 </div>
               </div>
             ))}

@@ -16,6 +16,13 @@ export function useBlockNav(): BlockNav | null {
   return useContext(BlockNavContext);
 }
 
+/** The numbered blocks, in the order of the page: the one source of every block number. */
+const BLOCKS = [
+  'company-accounts', 'quick', 'guide', 'people', 'hours', 'costs', 'start', 'result', 'flow', 'cash', 'money', 'owners', 'yourHour', 'whatIf', 'pay', 'calc',
+] as const;
+export type CompanyBlockId = (typeof BLOCKS)[number];
+export const blockNo = (id: CompanyBlockId) => BLOCKS.indexOf(id) + 1;
+
 export const blockDomId = (id: string) => `company-block-${id}`;
 
 /** A translated template with each {key} replaced by a node, so a number can carry its own style. */

@@ -37,13 +37,14 @@
           "saleAgentFeePct": 3,
           "documentedImprovements": 0,
           "marginalWealthTaxPct": 1,
+          "wealthTaxFromBalances": true,
           "committed": false,
           "name": "BRRR test",
           "id": "<new-1>"
         }
       }
     ],
-    "undo": "undo_change with rev <rev+1>"
+    "undo": "undo action undo with rev <rev+1>"
   },
   "saved": {
     "secondHomeScenarios": {
@@ -121,6 +122,7 @@
           "saleAgentFeePct": 3,
           "documentedImprovements": 0,
           "marginalWealthTaxPct": 1,
+          "wealthTaxFromBalances": true,
           "committed": false,
           "name": "BRRR test",
           "id": "<new-1>"

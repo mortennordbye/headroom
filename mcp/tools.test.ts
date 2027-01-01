@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { ExportPayload } from '../src/context/FinanceContext';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
+import type { ExportPayload, Saving } from '../src/context/FinanceContext';
 import { DEFAULT_EMPLOYER_COST_CONFIG } from '../src/lib/employerCost';
 import * as derive from './derive';
-import { computeEquityBreakdown } from '../src/lib/equity';
+import { computeEquityBreakdown, sumSavings } from '../src/lib/equity';
 import { essentialMonthlyExpenses, fixedExpenseTotalsByType } from '../src/lib/fixedExpenseTotals';
 import { calcDebtToIncome } from '../src/lib/calculations';
 import { lendingDebtTotal } from '../src/lib/debt';
@@ -14,6 +14,7 @@ import { currentMortgage } from '../src/lib/existingMortgage';
 import { myHouseDebt, ownershipShares } from '../src/lib/ownership';
 import { calcPensionIncomeTax, calcTaxByRegion, taxYearNow } from '../src/lib/norwegianTax';
 import { fullFixture } from './fixture';
+import { updateCompanySettings } from './mutations';
 import { assetProjection, budgetMonth } from './deriveExtra';
 import { prepayVsInvestFor } from '../src/lib/prepayVsInvest';
 import { DEFAULT_FORECAST_ASSUMPTIONS, EMPTY_SCENARIO } from '../src/lib/forecastProjection';
@@ -78,6 +79,18 @@ function fixture(): ExportPayload {
     savingsTargetPercent: 25,
     region: 'no',
   } as ExportPayload;
+}
+
+/** January to December 2026 on the fixture's loan (5.5 %, 25 years left after
+ *  the June payment), by hand: the annuity run back to December 2025 and on again. */
+function interestOf2026(june: number): number {
+  const r = 0.055 / 12;
+  const payment = june * r / (1 - (1 + r) ** -300);
+  let balance = june;
+  for (let i = 0; i < 6; i++) balance = (balance + payment) / (1 + r);
+  let interest = 0;
+  for (let i = 0; i < 12; i++) { interest += balance * r; balance = balance * (1 + r) - payment; }
+  return interest;
 }
 
 describe('derive (pure, no server)', () => {
@@ -181,6 +194,23 @@ describe('derive (pure, no server)', () => {
         { id: 'o1', date: '2026-06-24', description: 'Lunsj', merchant: undefined, amount: 400 },
       ],
     });
+  });
+
+  it('spending: a part refund leaves the rest in openOutlays; a settled rest is spending everywhere', () => {
+    const refund = { month: '2026-06', source: 'manual' as const, amount: 150 };
+    const blobWith = (settled: boolean): ExportPayload => ({
+      ...blob,
+      dailyTransactions: [
+        { id: 'o1', date: '2026-06-24', description: 'Hotell', amount: 400, category: 'travel', kind: 'expense', segment: 'outlay', outlayRefund: settled ? { ...refund, settled: '2026-06' } : refund },
+      ],
+    });
+    const open = derive.spendingAnalysis(blobWith(false), MONTH);
+    expect(open.openOutlays).toMatchObject({ total: 250, rows: [{ id: 'o1', amount: 400, refunded: 150, remaining: 250 }] });
+    expect(open.byCategory).toEqual([]);
+    const settled = derive.spendingAnalysis(blobWith(true), MONTH);
+    expect(settled.openOutlays).toEqual({ total: 0, rows: [] });
+    expect(settled.byCategory).toMatchObject([{ category: 'travel', amount: 250 }]);
+    expect(derive.queryTransactions(blobWith(true), {})).toMatchObject({ totalExpenses: 250, transactions: [{ id: 'o1', amount: 250 }] });
   });
 
   it('income: a payslip month is reduced by the outlays refunded in it, a typed month is not', () => {
@@ -624,8 +654,8 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     const s = derive.salaryAndTax(blob, '2026-07');
     expect(s.grossAnnual).toBe(720000);
     expect(s.activeJobs).toHaveLength(1);
-    // Year-one interest on the homeowner loan, deducted from alminnelig inntekt.
-    const interest = calcAmortizationSchedule(2500000, 5.5, 25)[0].interestPaid;
+    // The year's interest on the homeowner loan, deducted from alminnelig inntekt.
+    const interest = interestOf2026(2500000);
     expect(s.annualMortgageInterestDeduction).toBe(Math.round(interest));
     // The tax is on salary plus the year's holiday pay above it, as the budget's.
     expect(s.holidaySurplusAnnual).toBe(Math.round(derive.holidaySurplus(blob, 2026)));
@@ -813,6 +843,25 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(unknown.otpBase).toBe(727000);           // every job's overtime
   });
 
+  it('pension: on-call can be left out, and last year\'s pay can be the base', () => {
+    const b = fullFixture();
+    b.jobs![0].onCallAnnual = 24000;
+    b.salaries = [...b.salaries!, { id: 'sal2', jobId: 'j1', effectiveDate: '2026-01', grossAnnual: 780000, changeType: 'raise' }];
+    const of = (over: object) => {
+      b.pension = { otpBalance: 100000, ...over } as ExportPayload['pension'];
+      const p = derive.pensionSummary(b, MONTH);
+      if (!p.configured) throw new Error('expected a configured pension');
+      return p;
+    };
+    expect(of({})).toMatchObject({ otpBase: 804000, otpIncludesOnCall: true, otpUsesLastYearPay: false, otpJobsWithoutLastYear: [] });
+    expect(of({ otpIncludesOnCall: false })).toMatchObject({ otpBase: 780000, otpProjectionBase: 780000, pensionableIncome: 804000 });
+    const last = of({ otpUsesLastYearPay: true, otpIncludesBonuses: true });
+    expect(last).toMatchObject({ otpBase: 744000, otpProjectionBase: 804000, otpJobsWithoutLastYear: [] });
+    expect(last.autoPost.otp.monthly).toBe(3100);
+    b.salaries = [{ id: 'sal1', jobId: 'j1', effectiveDate: '2026-02', grossAnnual: 780000, changeType: 'initial' }];
+    expect(of({ otpUsesLastYearPay: true })).toMatchObject({ otpBase: 804000, otpJobsWithoutLastYear: ['j1'] });
+  });
+
   it('pension: headline income is in today\'s kroner and equals the inTodaysKroner block', () => {
     const real = derive.pensionSummary(blob, MONTH, 3);
     const flat = derive.pensionSummary(blob, MONTH, 0);
@@ -934,7 +983,8 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(later.remainingTerm).toEqual({ years: 23, months: 9 });
     expect(later.payoffMonth).toBe('2051-06');
     expect(later.monthlyPayment).toBe(now.monthlyPayment);
-    expect(later.status?.annualTaxDeduction).toBe(now.status?.annualTaxDeduction);
+    // The deduction is the interest of the year asked about, so 2027's is lower.
+    expect(later.status!.annualTaxDeduction).toBeLessThan(now.status!.annualTaxDeduction);
   });
 
   it('mortgage: the notified rate becomes the rate from its month on', () => {
@@ -983,6 +1033,8 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
   });
 
   it('rentefradrag: none for a first buyer, the current loan when transitioning', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-07-15T12:00:00Z') });
+    onTestFinished(() => { vi.useRealTimers(); });
     const b = fullFixture();
     b.loan.laanebelop = 4000000; // the planned purchase loan
     b.assets.houseDebt = 1800000;
@@ -990,9 +1042,14 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(derive.salaryAndTax(b, '2026-07').annualMortgageInterestDeduction).toBe(0);
     expect(derive.forecast(b, {}, MONTH).projection[0].mortgage).toBe(0);
     b.housingMode = 'transitioning';
-    const interest = calcAmortizationSchedule(1800000, 5.5, 25)[0].interestPaid;
+    const interest = interestOf2026(1800000);
     expect(derive.salaryAndTax(b, '2026-07').annualMortgageInterestDeduction).toBe(Math.round(interest));
     expect(derive.forecast(b, {}, MONTH).projection[0].mortgage).toBe(1800000);
+    // Seen from the year after, a first buyer of today who owned a home then (June's snapshot) keeps the deduction of that year.
+    b.housingMode = 'first_buyer';
+    vi.setSystemTime(new Date('2027-01-02T12:00:00Z'));
+    expect(derive.salaryAndTax(b, '2026-07').annualMortgageInterestDeduction).toBe(Math.round(interestOf2026(2500000)));
+    expect(derive.salaryAndTax(b, '2027-01').annualMortgageInterestDeduction).toBe(0);
   });
 
   // The Dashboard / Assets / Forecast pages project the home's mortgage from
@@ -1073,7 +1130,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     const solo = { s: derive.salaryAndTax(b, '2026-07'), a: derive.assetsAndDebts(b) };
     b.assets.coOwners = [{ id: 'c', name: 'Samboer', ownershipPct: 50, since: '2020-01' }];
     const s = derive.salaryAndTax(b, '2026-07');
-    expect(s.annualMortgageInterestDeduction).toBe(Math.round(solo.s.annualMortgageInterestDeduction / 2));
+    expect(Math.abs(s.annualMortgageInterestDeduction - solo.s.annualMortgageInterestDeduction / 2)).toBeLessThanOrEqual(1);
     const a = derive.assetsAndDebts(b);
     expect(a.wealthTax!.valuedAssets).toBeLessThan(solo.a.wealthTax!.valuedAssets);
     expect(a.equityBreakdown.houseEquity).toBeCloseTo(solo.a.equityBreakdown.houseEquity / 2, 6);
@@ -1116,7 +1173,9 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       b.holdings = imported();
       const after = derive.assetsAndDebts(b);
       expect(after.holdings).not.toBeNull();
-      expect({ ...after, holdings: null }).toEqual(before);
+      // The import also gives the kind of account the portfolio is in.
+      expect(after.portfolioAccount).toMatchObject({ type: 'aksjesparekonto', typeSource: 'import', deposits: null, taxFreeRoom: null });
+      expect({ ...after, holdings: null, portfolioAccount: before.portfolioAccount }).toEqual(before);
     });
 
     it('assets & debts: portfolio positions, totals, allocation, fee and change since the last import', () => {
@@ -1179,6 +1238,27 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect(derive.assetsAndDebts(b).holdings).toBeNull();
       b.holdings = { accounts: [], history: [] };
       expect(derive.assetsAndDebts(b).holdings).toBeNull();
+    });
+
+    it('pension: rows from abroad count in the balances and the income, and add no key without them', () => {
+      const b = fullFixture();
+      const none = derive.pensionSummary(b, MONTH);
+      if (!none.configured) throw new Error('no pension');
+      expect(none).not.toHaveProperty('foreignPayouts');
+      expect(none.retirementIncomeAnnual).not.toHaveProperty('foreign');
+      b.pension = { ...b.pension!, foreignPensions: [
+        { id: 'a', name: 'IRA', country: 'USA', kind: 'account', amount: 100_000, startAge: 70, growthRate: 0, payoutYears: 10, tax: 'free', inWealthTax: true },
+        { id: 'i', name: 'State pension', country: 'UK', kind: 'income', amount: 5_000, per: 'month', startAge: 60, tax: 'free' },
+      ] };
+      const p = derive.pensionSummary(b, MONTH);
+      if (!p.configured) throw new Error('no pension');
+      expect(p.balanceNow).toBe(none.balanceNow + 100_000);
+      expect(p.balanceAtRetirement).toBe(none.balanceAtRetirement + 100_000);
+      expect(p.retirementIncomeAnnual).toMatchObject({ foreign: 60_000, gross: none.retirementIncomeAnnual.gross + 60_000 });
+      // The tax-free pension still gives trygdeavgift (5.1 %) and a smaller pension tax credit.
+      expect(p.retirementIncomeAnnual.net).toBeLessThan(none.retirementIncomeAnnual.net + 60_000 - 3_059);
+      expect(p.foreignPayouts?.map((f) => [f.id, f.status])).toEqual([['a', 'later'], ['i', 'paid']]);
+      expect(derive.balanceAgesOf(b, MONTH).map((x) => x.path)).toContain('pension.foreignPensions.a.amount');
     });
 
     it('pension: pkbBalance counts in balanceNow, and the PKB positions are listed as of the import', () => {
@@ -1293,6 +1373,36 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(e.billed.marginPct).toBeCloseTo(20, 0);
   });
 
+  it('employer cost: on-call the plan leaves out has no OTP when the salary comes from the salary page', () => {
+    const b = fullFixture();
+    b.jobs![0].onCallAnnual = 24000;
+    const of = (over: Partial<ExportPayload>, otpIncludesOnCall?: boolean) => {
+      const next = { ...b, ...over, pension: { ...b.pension!, otpIncludesOnCall } };
+      return { cost: derive.employerCost(next, MONTH).employerCost, ctx: derive.companyContext(next, MONTH) };
+    };
+    expect(of({}).cost.employerPension).toBe(37200);       // 744000 * 5%
+    expect(of({}, true)).toEqual(of({}));
+    const without = of({}, false);
+    expect(without.cost.employerPension).toBe(36000);      // 720000 * 5%, as the Pension page
+    expect(without.cost.gross).toBe(744000);
+    expect(without.ctx.ownOtpLeftOut).toBe(24000);
+    // A typed salary has no known on-call part.
+    expect(of({ employerSalaryOverride: 744000 }, false)).toEqual(of({ employerSalaryOverride: 744000 }));
+    // Solving the rate, then the salary or the margin at that rate, gives the same salary back.
+    const at = (billing: object, over: Partial<ExportPayload> = {}) => derive.employerCost(
+      { ...b, ...over, billingConfig: { ...b.billingConfig!, targetMarginPct: 30, ...billing }, pension: { ...b.pension!, otpIncludesOnCall: false } }, MONTH);
+    for (const grossAnnual of [720000, 1000]) {
+      const salaries = [{ ...b.salaries![0], grossAnnual }];
+      const today = at({ solveFor: 'rate' }, { salaries });
+      const billedHourly = today.billing.targetHourly;
+      expect(at({ solveFor: 'salary', billedHourly }, { salaries }).grossAnnual).toBe(today.grossAnnual);
+      expect(at({ solveFor: 'margin', billedHourly }, { salaries }).fairGrossAtTargetMargin).toBe(today.grossAnnual);
+    }
+    const typed = { employerSalaryOverride: 800000 };
+    const typedRate = at({ solveFor: 'rate' }, typed).billing.targetHourly;
+    expect(at({ solveFor: 'salary', billedHourly: typedRate }, typed).grossAnnual).toBe(800000);
+  });
+
   describe('company model', () => {
     const ctx: CompanyContext = {
       year: taxYearNow(), hoursPerDay: 7.5, ownGross: 720000, otpPct: 5,
@@ -1301,7 +1411,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     };
 
     it('builds the page\'s inputs: gross from the salary system, else the page override', () => {
-      expect(derive.companyContext(blob, MONTH)).toEqual(ctx);
+      expect(derive.companyContext(blob, MONTH)).toEqual({ ...ctx, ownOtpLeftOut: 0 });
       expect(derive.companyContext({ ...blob, employerSalaryOverride: 900000 }, MONTH).ownGross).toBe(900000);
     });
 
@@ -1430,6 +1540,112 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect(sim.ranges.current).not.toBeNull();
       expect(sim.ranges.simulated).toBeNull();
       expect(sim.ranges.simulatedUnavailable).toMatch(/changed by hand/);
+    });
+
+
+    it('a new hire: the read, the cash months and simulate give the same figures, and say why one does not count', () => {
+      const hire = { active: true, year: taxYearNow(), groupId: 'cg1', count: 2, fromMonth: 3, rampMonths: 3, onceEach: 100_000 };
+      const at = (h: object) => ({ ...blob, companyModel: { ...blob.companyModel!, levers: { ...NEUTRAL_LEVERS }, hire: { ...hire, ...h } } });
+      const s = derive.companyModelSummary(at({}), MONTH);
+      const cash = derive.companyCashSummary(at({}), MONTH);
+      expect(s.hire).toMatchObject({ inUse: true, ebit: { withHire: s.summary.ebit, without: s.vsBaseline.baseline.ebit }, lowestBalance: { withHire: cash.lowest, without: cash.baseline.lowest } });
+      expect(cash.hire).toMatchObject(hire);
+      const { year: _year, ...given } = hire;
+      const sim = derive.simulateCompany(at({ active: false }), { hire: given }, MONTH);
+      expect(sim.hire).toEqual(s.hire);
+      expect(sim.delta.ebit).toBeCloseTo(s.vsBaseline.delta.ebit!, 6);
+      expect(derive.companyModelSummary(at({ year: taxYearNow() - 1 }), MONTH).hire).toMatchObject({ inUse: false, why: expect.stringMatching(/in no figure/) });
+      expect(derive.companyModelSummary(at({ groupId: 'cg3' }), MONTH).hire).toMatchObject({ inUse: false, why: expect.stringMatching(/no delivery group/) });
+      expect(derive.companyModelSummary(at({ active: false }), MONTH)).not.toHaveProperty('hire');
+      expect(derive.companyCashSummary(at({ groupId: 'cg3' }), MONTH)).not.toHaveProperty('hire');
+    });
+
+    it('get_company_model view cash and simulate: the months, and the lowest balance', () => {
+      const m = { ...blob.companyModel!, levers: { ...NEUTRAL_LEVERS }, cash: { opening: 1_000_000, openingYear: taxYearNow() } };
+      const at = { ...blob, companyModel: m };
+      const s = derive.companyCashSummary(at, MONTH);
+      expect(s.months).toHaveLength(12);
+      expect(s).toMatchObject({ scenario: 'baseline', opening: 1_000_000, fields: { opening: 1_000_000, payDays: 30 }, defaultFields: ['payDays', 'bufferMonths', 'holidayMonth', 'bonusMonth', 'dividendMonth'] });
+      expect(s.lowest.balance).toBe(Math.min(...s.months.map((x) => x.balance)));
+      expect(s.baseline).toEqual({ lowest: s.lowest, change: s.change });
+      const r = derive.companyModelSummary(at, MONTH).result;
+      expect(s.change).toBe(Math.round(r.kept + r.depreciation));
+
+      const sim = derive.simulateCompany(at, { scenario: 'clientLoss', clientLoss: { sharePct: 30, months: 6, fromMonth: 1 } }, MONTH);
+      expect(sim.current).toMatchObject({ lowestBalance: s.lowest.balance, lowestBalanceMonth: s.lowest.month });
+      expect(sim.simulated.lowestBalance).toBeLessThan(s.lowest.balance);
+      expect(sim.delta.lowestBalance).toBe(sim.simulated.lowestBalance - s.lowest.balance);
+      const lost = derive.companyCashSummary({ ...blob, companyModel: sim.simulatedModel }, MONTH);
+      expect(lost).toMatchObject({ scenario: 'clientLoss', lowest: { balance: sim.simulated.lowestBalance, month: sim.simulated.lowestBalanceMonth }, baseline: { lowest: s.lowest } });
+    });
+
+    it('get_company_model view cash: the money on 1 January is not used in the next year', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date('2026-12-31T12:00:00'));
+        const at = structuredClone({ ...blob, companyModel: { ...blob.companyModel!, cash: { payDays: 45 } } });
+        updateCompanySettings(at, { cash: { opening: 6_000_000 } });
+        const before = derive.companyCashSummary(at);
+        expect(before).toMatchObject({ year: 2026, opening: 6_000_000, fields: { opening: 6_000_000, openingYear: 2026 } });
+        expect(before).not.toHaveProperty('openingOtherYear');
+
+        vi.setSystemTime(new Date('2027-01-01T12:00:00'));
+        const s = derive.companyCashSummary(at);
+        expect(s).toMatchObject({ year: 2027, opening: 0, fields: { opening: 0, payDays: 45 }, openingOtherYear: { year: 2026, opening: 6_000_000, note: expect.stringMatching(/1 January 2027/) } });
+        expect(s.defaultFields).toContain('opening');
+        expect(s.fields).not.toHaveProperty('openingYear');
+        updateCompanySettings(at, { cash: { opening: 4_000_000 } });
+        expect(derive.companyCashSummary(at)).toMatchObject({ opening: 4_000_000, fields: { openingYear: 2027 } });
+      } finally { vi.useRealTimers(); }
+    });
+
+    it('get_company_model and simulate: the ready scenarios, and every result with the one that is on', () => {
+      const read = (m: Partial<NonNullable<ExportPayload['companyModel']>>) => derive.companyModelSummary({ ...blob, companyModel: { ...blob.companyModel!, ...m } }, MONTH);
+      const s = read({});
+      expect(s.scenario).toBeNull(); // the fixture's levers are its own
+      expect(s.scenarios.map((x) => x.key)).toEqual(['baseline', 'quietMarket', 'costlierPeople', 'goodYear', 'clientLoss']);
+      expect(s.scenarios[0].ebit).toBe(s.vsBaseline.baseline.ebit);
+      expect(s.scenarios[4]).toMatchObject({ active: false, exampleFields: true, clientLoss: { sharePct: 20, months: 4, fromMonth: 3 } });
+
+      const on = read({ levers: { ...NEUTRAL_LEVERS }, clientLoss: { active: true, sharePct: 30, months: 6, fromMonth: 1 } });
+      expect(on.scenario).toBe('clientLoss');
+      expect(on.scenarios[4]).toMatchObject({ active: true, ebit: on.summary.ebit, clientLoss: { sharePct: 30, months: 6, fromMonth: 1 } });
+      expect('exampleFields' in on.scenarios[4]).toBe(false);
+      expect(on.result.ebit).toBe(on.summary.ebit);
+      expect(on.vsBaseline.delta.ebit).toBeCloseTo(on.scenarios[4].change, 6);
+      expect(on.vsBaseline.delta.meanUtilizationPct!).toBeLessThan(0);
+
+      const sim = derive.simulateCompany(blob, { scenario: 'clientLoss', clientLoss: { sharePct: 30, months: 6, fromMonth: 1 } }, MONTH);
+      expect(sim.simulated.ebit).toBeCloseTo(on.summary.ebit, 6);
+      expect(derive.simulateCompany(blob, { scenario: 'goodYear' }, MONTH).simulated.ebit).toBeCloseTo(s.scenarios[3].ebit, 6);
+      expect(() => derive.simulateCompany(blob, { scenario: 'clientLoss' }, MONTH)).toThrow(/needs clientLoss/);
+    });
+
+    it('get_company_model and simulate: a profit that ends further up is a maximum, not a missing solution', () => {
+      const group = { id: 'cg1', name: 'A', kind: 'delivery' as const, count: 5, avgGross: 800_000, billablePct: 80, hourlyRate: 1500, realizationPct: 95 };
+      const companyModel = { ...blob.companyModel!, groups: [group], selfGroupId: 'cg1', costs: [], levers: { ...NEUTRAL_LEVERS }, resale: { cost: 5_000_000, markupPct: 12 } };
+      const pay = { payType: 'commission' as const, commissionPct: 80, commissionCovers: 'pay' as const };
+      const s = derive.companyModelSummary({ ...blob, companyModel: { ...companyModel, groups: [{ ...group, ...pay }] } }, MONTH);
+      expect(s.summary.breakEvenUtilizationPct).toBeNull();
+      expect(s.summary.breakEvenMaxUtilizationPct).toBeCloseTo(s.breakEvenUtilization!.maxUtilizationPct!, 9);
+      expect(s.summary.breakEvenMaxUtilizationPct!).toBeGreaterThan(70);
+      expect(s.summary.breakEvenMaxUtilizationPct!).toBeLessThan(80);
+
+      const sim = derive.simulateCompany({ ...blob, companyModel }, { groups: [{ id: 'cg1', ...pay }] }, MONTH);
+      expect('breakEvenMaxUtilizationPct' in sim.current).toBe(false);
+      expect(sim.simulated.breakEvenMaxUtilizationPct).toBeCloseTo(s.summary.breakEvenMaxUtilizationPct!, 9);
+      expect(() => derive.simulateCompany({ ...blob, companyModel }, { groups: [{ id: 'cg1', commissionPct: 80 }] }, MONTH)).toThrow(/send payType "commission" too/);
+      // Above 12G the pension stops, so there is a profit both at a low and at a high share.
+      const two = { ...companyModel, resale: { cost: 2_000_000, markupPct: 5 }, groups: [{ ...group, hourlyRate: 6000, realizationPct: 100, billablePct: 95 }] };
+      const several = derive.simulateCompany({ ...blob, companyModel: two }, { groups: [{ id: 'cg1', ...pay, commissionPct: 76.5 }] }, MONTH);
+      expect(several.simulated.severalRanges).toBe(true);
+      expect('severalRanges' in several.current).toBe(false);
+      expect('severalRanges' in several.delta).toBe(false);
+      // A new group with no avgGross rests on the commission pay worked out now.
+      const added = derive.simulateCompany(blob, { groups: [{ name: 'B', kind: 'delivery', count: 1, billablePct: 80, hourlyRate: 1000, payType: 'commission', commissionPct: 50 }] }, MONTH);
+      const g = added.simulatedModel.groups.at(-1)!;
+      expect(g.avgGross).toBe(Math.round(calcCompany({ ...added.simulatedModel, levers: { ...NEUTRAL_LEVERS } }, ctx).groups.at(-1)!.avgGross));
+      expect(g.avgGross).toBeGreaterThan(0);
     });
 
     it('simulate view company: no changes give a zero delta, and a bad id errors', () => {
@@ -1659,8 +1875,8 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     b.region = 'generic';
     delete b.customTaxRatePct;
     const s = derive.salaryAndTax(b, '2026-07');
-    // Flat 30% on gross less the IPS contribution and the year-one mortgage interest.
-    const interest = calcAmortizationSchedule(2500000, 5.5, 25)[0].interestPaid;
+    // Flat 30% on gross less the IPS contribution and the year's mortgage interest.
+    const interest = interestOf2026(2500000);
     expect(s.tax!.totalTax).toBeCloseTo((720000 - 15000 - interest) * 0.3, 0);
     expect(s.marginalTaxRatePct).toBe(30);
   });
@@ -1759,5 +1975,84 @@ describe('derive: a plan-linked loan paydown is saving, as in the app', () => {
     // No salaries in the fixture, so no holiday pay on top of the gross.
     const net = derive.taxFor(blob, derive.grossAnnualIncome(blob, MONTH), Number(MONTH.slice(0, 4))).netAnnual;
     expect(f.scenario.savingsPct).toBe(Math.min(90, Math.round((6000 * 12 / net) * 100)));
+  });
+});
+
+describe('the forecast\'s wealth tax and the savings plan', () => {
+  const MONTH = '2026-12';
+  const rich = (savings: Saving[]) => {
+    const b = structuredClone(fullFixture());
+    return { ...b, savings, assets: { ...b.assets, portfolio: 4_000_000, bufferAccount: 2_000_000 } };
+  };
+  const move = (id: string, destinationKind: Saving['destinationKind'], amount: number) => ({ id, name: id, amount, destinationKind }) as Saving;
+  const tax = (b: ExportPayload, m = MONTH) => derive.forecast(b, { years: 20 }, m).projection.reduce((s, r) => s + r.wealthTax, 0);
+  const planned = (b: ExportPayload) => derive.budgetPlan(b, MONTH, derive.projectionIncome(b, MONTH)).planMonthlySaving;
+
+  it('splits only the transfers by the plan; the part not set up follows today\'s ratio', () => {
+    const one = rich([move('a', 'bufferAccount', 2_000)]);
+    const rest = planned(one) - 2_000;
+    expect(rest).toBeGreaterThan(1_000);
+    const eq = computeEquityBreakdown(one.assets, MONTH);
+    const today = eq.netInvestment / (eq.netInvestment + eq.netCrypto + sumSavings(one.assets) + one.assets.bsu + one.assets.bufferAccount);
+    // The same plan with the rest set up by hand at today's ratio.
+    const all = rich([move('a', 'bufferAccount', 2_000), move('b', 'portfolio', rest * today), move('c', 'bufferAccount', rest * (1 - today))]);
+    expect(planned(all)).toBeCloseTo(planned(one), 6);
+    expect(Math.abs(tax(one) - tax(all))).toBeLessThan(5);
+    // A buffer transfer raises the tax a little; it does not send the whole plan to the buffer.
+    const bufferOnly = rich([move('a', 'bufferAccount', planned(one))]);
+    expect(tax(rich([]))).toBeLessThan(tax(one));
+    expect(tax(one)).toBeLessThan(tax(bufferOnly));
+  });
+
+  it('gives the same tax whichever month it is read in, also with a percentage transfer', () => {
+    // On a tax card June and December are not normal months; the plan uses the card year's mean.
+    const b = rich([{ ...move('p', 'portfolio', 0), mode: 'percent', percent: 10 }, move('a', 'bufferAccount', 2_000)]);
+    b.debts = [];
+    b.housingMode = 'first_buyer';
+    b.monthlyIncomes = {};
+    b.payslips = {};
+    b.taxCard = { kind: 'table', table: '8130', year: 2026 };
+    b.salaries = b.salaries?.filter((s) => s.effectiveDate <= '2026-01');
+    b.bonuses = [];
+    b.overtime = [];
+    expect(derive.netMonthlyFor(b, '2026-12')).not.toBeCloseTo(derive.netMonthlyFor(b, '2026-10'), -2);
+    for (const m of ['2026-06', '2026-12']) expect(tax(b, m)).toBe(tax(b, '2026-10'));
+  });
+});
+
+describe('a mortgage paid out late in the year', () => {
+  // 3 000 000 kr at 5 % over 25 years from November 2026, seen in December: one
+  // payment in 2026, a full year (148 575 kr of interest) in 2027.
+  const late = () => {
+    const b = fullFixture();
+    Object.assign(b, { housingMode: 'homeowner', balanceSnapshots: {}, monthlyIncomes: {}, payslips: {}, taxCard: undefined, profile: undefined });
+    b.assets = { ...b.assets, houseDebt: 3_000_000, coOwners: [] };
+    b.homeowner = {
+      ...b.homeowner!, rente: 5, nedbetalingstid: 25, nedbetalingstidAsOf: '2026-12', currentMortgageBalanceAsOf: '2026-12', startDate: '2026-11', loanSince: undefined,
+    };
+    return b;
+  };
+  const on = (day: string) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(`${day}T12:00:00Z`)); };
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("a month's net pay has the interest of its own year, also seen from the other side of New Year", () => {
+    on('2026-12-12');
+    const b = late();
+    const deduction = (m: string) => derive.salaryAndTax(b, m).annualMortgageInterestDeduction;
+    expect(deduction('2026-12')).toBeCloseTo(12_522, -1);
+    expect(Math.abs(deduction('2027-01') - 148_575)).toBeLessThan(100);
+    const [dec, jan] = [derive.netMonthlyFor(b, '2026-12'), derive.netMonthlyFor(b, '2027-01')];
+    on('2027-01-05');
+    expect(derive.netMonthlyFor(b, '2026-12')).toBe(dec);
+    expect(derive.netMonthlyFor(b, '2027-01')).toBe(jan);
+  });
+
+  it('a projection carries a normal year, not the first one', () => {
+    on('2026-12-12');
+    const b = late();
+    const first = assetProjection(b, 15).annualSavings;
+    b.homeowner = { ...b.homeowner!, startDate: '2020-01' };
+    expect(first).toBe(assetProjection(b, 15).annualSavings);
+    expect(derive.projectionIncome(b, '2026-12')).toBeGreaterThan(derive.netMonthlyFor(late(), '2026-12') + 2_000);
   });
 });

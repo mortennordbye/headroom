@@ -1,11 +1,22 @@
-/**
- * Signed percentage/point formatter: "+4.2%", "-1.3pp". One definition so the
- * dozen chip/tile call sites can't drift on sign handling — and so null
- * (no data) consistently renders as an em dash rather than a fabricated "+0.0%".
- */
-export function formatSignedPct(v: number | null | undefined, digits = 1, unit = '%'): string {
+/** The space before the unit: Norwegian writes "3,9 %", English "3.9%". */
+const pctUnit = (locale: string, unit: string) => (unit && locale.startsWith('nb') ? `\u00a0${unit}` : unit);
+
+/** A percentage in the locale's own form. Without `digits`: one decimal, dropped when it is 0. */
+export function formatPct(v: number | null | undefined, locale: string, digits?: number): string {
   if (v == null || !Number.isFinite(v)) return '—';
-  return `${v >= 0 ? '+' : ''}${v.toFixed(digits)}${unit}`;
+  const n = v.toLocaleString(locale, { minimumFractionDigits: digits ?? 0, maximumFractionDigits: digits ?? 1 });
+  return n + pctUnit(locale, '%');
+}
+
+/**
+ * Signed percentage/point formatter: "+4,2 %", "+1.3pp". One definition so the
+ * dozen chip/tile call sites can't drift on sign handling, and so null
+ * (no data) consistently renders as an em dash rather than a fabricated "+0,0 %".
+ */
+export function formatSignedPct(v: number | null | undefined, locale: string, digits = 1, unit = '%'): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  const n = v.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, signDisplay: 'negative' });
+  return `${v >= 0 ? '+' : ''}${n}${pctUnit(locale, unit)}`;
 }
 
 /**

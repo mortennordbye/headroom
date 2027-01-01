@@ -1,0 +1,15 @@
+{
+  "id": "edit_assets-fill_history-not-answered",
+  "tool": "edit_assets",
+  "args": {
+    "action": "fill_history",
+    "history_fill": {
+      "from": "2026-04",
+      "to": "2026-06"
+    }
+  },
+  "isError": true,
+  "result": "Error: say whether debt was already taken out of the totals (totalHasDebt)",
+  "saved": {},
+  "savedOutside": {}
+}

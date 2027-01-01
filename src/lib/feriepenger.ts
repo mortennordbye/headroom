@@ -93,6 +93,18 @@ export interface JobGross {
   endDate?: string | null;
 }
 
+/** One payment outside the salary that gives holiday pay (overtime, commission, bonus), for the holiday-pay split. */
+export interface JobExtraPay {
+  /** The employment, as `JobGross.jobId`. */
+  jobId: string;
+  /** The month it was paid ('YYYY-MM'). */
+  month: string;
+  /** Gross kr. */
+  amount: number;
+  /** Last month worked ('YYYY-MM', inclusive), or null while the job goes on. */
+  endDate?: string | null;
+}
+
 /** Holiday pay an employer pays when the job ends (ferieloven § 11 (3)). */
 export interface HolidayExitPayout {
   jobId: string;
@@ -151,11 +163,25 @@ export interface HolidayPayYear {
  * paid this June's salary, split by their January rates (else by June). So one
  * ongoing job gives the same result as before the split, and an old job never
  * gets the new job's salary. A job that started this year after another ended
- * gets none. Salary only: bonus and
- * overtime in the feriepengegrunnlag aren't counted. All zeros for a
- * non-positive sats.
+ * gets none.
+ *
+ * `extraPay` is what an employer paid outside the salary and that gives holiday
+ * pay (`jobExtraPay`). The basis is all pay for work (arbeidsvederlag) paid in
+ * the year (§ 10 (1)), so:
+ *  - Overtime is in it (Virke lists overtidstillegg, bonus and provisjon,
+ *    https://www.virke.no/arbeidsgiverstotte/ferie/feriepenger/).
+ *  - Commission and bonus are in it when they come from the employee's own work:
+ *    "Det skal beregnes feriepenger av bonus og provisjonsbasert lønn" that "er
+ *    et resultat av personlig arbeidsinnsats" (Arbeidstilsynet,
+ *    https://www.arbeidstilsynet.no/arbeidsforhold/ferie/feriepenger/).
+ *  - A share of the net profit («andel av nettoutbytte», § 10 (1) b) and fixed
+ *    pay that is earned whether or not you take holiday (c) are not. The app
+ *    cannot tell these apart, so the user can choose per bonus row.
+ * It earns holiday pay like salary, but takes no part in the feriefratrekk,
+ * which comes off the fixed monthly pay. Paid after the job ended, its holiday
+ * pay is paid with it. All zeros for a non-positive sats.
  */
-export function holidayPayYear(year: number, jobsFor: (monthKey: string) => JobGross[], satsPct: number): HolidayPayYear {
+export function holidayPayYear(year: number, jobsFor: (monthKey: string) => JobGross[], satsPct: number, extraPay: readonly JobExtraPay[] = []): HolidayPayYear {
   const none: HolidayPayYear = { surplus: 0, junePay: 0, juneDeduction: 0, exitPayouts: [], exitTotal: 0, deductionGap: 0, jobChange: false };
   if (!Number.isFinite(satsPct) || satsPct <= 0) return none;
   const sats = Math.min(100, satsPct) / 100;
@@ -226,6 +252,26 @@ export function holidayPayYear(year: number, jobsFor: (monthKey: string) => JobG
     } else {
       junePay += a.prev * sats;
     }
+  }
+  const atExit = (jobId: string, month: string, part: 'lastYearPart' | 'thisYearPart', kr: number) => {
+    let p = exitPayouts.find(x => x.jobId === jobId && x.month === month);
+    if (!p) exitPayouts.push(p = { jobId, month, amount: 0, lastYearPart: 0, thisYearPart: 0 });
+    p[part] += kr;
+    p.amount += kr;
+  };
+  for (const c of extraPay) {
+    const kr = safe(c.amount) * sats;
+    const end = c.endDate ?? null;
+    const paidThisYear = c.month.startsWith(`${year}-`);
+    if (!(kr > 0) || (!paidThisYear && !c.month.startsWith(`${year - 1}-`))) continue;
+    if (end && end < c.month) {
+      // Paid after the job ended: its holiday pay came with it.
+      if (paidThisYear) atExit(c.jobId, c.month, 'thisYearPart', kr);
+    } else if (paidThisYear) {
+      // Paid out next June, or at exit when the job ends this year.
+      if (endsThisYear(end)) atExit(c.jobId, end, 'thisYearPart', kr);
+    } else if (!end || end > june) junePay += kr;
+    else if (endsThisYear(end)) atExit(c.jobId, end, 'lastYearPart', kr);
   }
   exitPayouts.sort((x, y) => x.month.localeCompare(y.month));
   const exitTotal = exitPayouts.reduce((s, p) => s + p.amount, 0);

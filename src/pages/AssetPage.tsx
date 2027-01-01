@@ -26,7 +26,9 @@ import {
   Tooltip,
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
-import { useFinance, DEFAULT_TAX_RATES, type NumericAssetKey, type Debt, type Pension, type SavingsAccount, type BufferEarmark } from '../context/FinanceContext';
+import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
+import { usePct } from '../hooks/usePct';
+import { useFinance, DEFAULT_TAX_RATES, type Assets, type NumericAssetKey, type Debt, type Pension, type SavingsAccount, type BufferEarmark } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { RestoreDefaultsButton } from '../components/ui/RestoreDefaultsButton';
 import { ChartSkeleton } from '../components/ui/Skeleton';
@@ -35,6 +37,7 @@ import { provenanceOf } from '../lib/provenance';
 import { useBalanceAges } from '../hooks/useBalanceAges';
 import EditModal, { type ModalField } from '../components/EditModal';
 import ConfirmModal from '../components/ConfirmModal';
+import HistoryGapNote from '../components/HistoryGapNote';
 import { EquityCompositionBar } from '../components/EquityCompositionBar';
 import EquityHistoryTable from '../components/EquityHistoryTable';
 import DebtSection from '../components/DebtSection';
@@ -49,7 +52,8 @@ import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../l
 import { assetGrowthProjection } from '../lib/assetProjection';
 import { sumDebtByType, withLinkedPayments } from '../lib/debt';
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
-import { calcWealthTax, taxYearNow, wealthTaxParams } from '../lib/norwegianTax';
+import { taxYearNow, wealthTaxParams } from '../lib/norwegianTax';
+import { wealthTaxFor } from '../lib/wealthTax';
 import { currentMonthKey } from '../lib/date';
 import { bsuStatus, calcBsuTaxCredit } from '../lib/bsu';
 import { parseLocaleNumber, parsePositiveNumber, isValidYearMonth } from '../lib/validators';
@@ -63,16 +67,23 @@ import { SectionLabel } from '../components/ui/SectionLabel';
 import { FitText } from '../components/ui/FitText';
 import HoldingsAllocationCard from '../components/holdings/HoldingsAllocationCard';
 import HoldingsCard from '../components/holdings/HoldingsCard';
-import { ImportSourceBadge } from '../components/holdings/ImportSourceBadge';
+import { dateFnsLocale } from '../i18n/locale';
+import { format, parseISO } from 'date-fns';
+import { ImportBadge, ImportSourceBadge } from '../components/holdings/ImportSourceBadge';
 import { holdingsFor, type HoldingsImport } from '../lib/holdings/model';
-import { decodeNordnetLinkPayload, HOLDINGS_IMPORT_HASH } from '../lib/holdings/nordnetLink';
+import { isPortfolioAccountType, portfolioAccount, taxFreeRoomNotes } from '../lib/holdings/askRoom';
+import { HOLDINGS_IMPORT_HASH } from '../lib/holdings/importOpen';
+import { decodeNordnetLinkPayload } from '../lib/holdings/nordnetLink';
 import { useImportHash } from '../hooks/useImportHash';
 import { privatePensionBalance } from '../lib/pension';
+import { foreignAmountPath, foreignTaxedWealth, foreignWealthByYear, readForeignPensions, withForeignAmount } from '../lib/foreignPension';
 
 interface ModalConfig {
   title: string;
   fields: ModalField[];
-  onSave: (values: Record<string, string>) => void;
+  /** `live` = the stored balances at the save. A field the user left alone keeps them: a
+   *  posting or another client can have moved them while the dialog was open. */
+  onSave: (values: Record<string, string>, changed: (key: string) => boolean, live: { assets: Assets; pension: Pension }) => void;
   error?: string;
 }
 
@@ -93,12 +104,13 @@ const AssetPage: React.FC = () => {
     assets: liveAssets,
     updateAsset,
     setBsuTotalDeposited,
+    setPortfolioAccount,
     setBsuUsed,
     addSavingsAccount,
     updateSavingsAccount,
     removeSavingsAccount,
     setBufferEarmarks,
-    formatCurrency,
+    formatCurrencyShort: formatCurrency,
     debts: liveDebts,
     growthReturnRate,
     setGrowthReturnRate,
@@ -111,10 +123,13 @@ const AssetPage: React.FC = () => {
     currentPlanMonthlySaving,
     pension: livePension,
     updatePension,
+    markTouched,
     currentMortgage: liveMortgage,
+    spouseWealth,
     restoreAssetTaxDefaults,
     restoreGrowthRateDefaults,
     balanceSnapshots,
+    historyGaps,
     fixedExpenses: liveFixedExpenses,
     region,
     housingMode,
@@ -149,6 +164,7 @@ const AssetPage: React.FC = () => {
   const hist = useBalanceHistory();
   // A quiet "updated N months ago" on a live balance that is stale (src/lib/balanceStaleness.ts).
   const balanceAges = useBalanceAges();
+  const { fmtPct } = usePct();
   const staleBadge = (path: string) => {
     const age = hist.isLive ? balanceAges.get(path) : undefined;
     return age?.stale ? <ProvenanceBadge staleMonths={age.monthsOld} /> : null;
@@ -195,16 +211,10 @@ const AssetPage: React.FC = () => {
   const myDebt = myHouseDebt(assets);
   // Norwegian wealth tax (formuesskatt): primary home at 25%/70%, shares at 80%,
   // deposits/crypto/BSU/buffer at full value, minus debt after gjeldsreduksjon. Norway region only.
-  // Unlisted shares count at their formuesverdi as shares, an ENK at full value (Selskaper).
+  const foreignWealth = foreignTaxedWealth(pension.foreignPensions);
   const wealthTax = useMemo(
-    () => calcWealthTax({
-      primaryHomeValue: myValue,
-      primaryHomeShare: shares.own,
-      shares: assets.portfolio + readCompaniesSummary(assets.companies).wealthShares,
-      otherAssets: assets.crypto + assets.bsu + sumSavings(assets) + assets.bufferAccount + readCompaniesSummary(assets.companies).wealthOther,
-      debt: myDebt + totalDebt,
-    }, taxYear),
-    [assets, myValue, myDebt, totalDebt, shares.own, taxYear],
+    () => wealthTaxFor(assets, totalDebt, spouseWealth, taxYear, undefined, foreignWealth),
+    [assets, totalDebt, spouseWealth, taxYear, foreignWealth],
   );
   // Summary "liabilities" figure: mortgage + other debt + net latent tax. Latent
   // tax can be negative (an unrealized-loss tax shield), so this can flip sign.
@@ -241,28 +251,47 @@ const AssetPage: React.FC = () => {
     // `allowNegative` is for unrealized gain/loss fields: a loss is a legitimate
     // negative value (it carries a deductible latent tax benefit). All other
     // asset amounts stay non-negative.
-    const openAssetEdit = (label: string, currentVal: number, key: NumericAssetKey, allowNegative = false) => {
+    const openAssetEdit = (label: string, currentVal: number, key: NumericAssetKey, allowNegative = false, hint?: string) => {
     openModal({
       title: label,
-      fields: [{ key: 'value', label, type: 'number', value: currentVal.toString() }],
-      onSave: (vals) => {
+      fields: [{ key: 'value', label, type: 'number', value: currentVal.toString(), hint }],
+      onSave: (vals, changed, live) => {
         const n = parseLocaleNumber(vals.value, lang);
-        if (!isNaN(n) && (allowNegative || n >= 0)) updateAsset(key, n);
+        if (!isNaN(n) && (allowNegative || n >= 0)) updateAsset(key, changed('value') ? n : live.assets[key] ?? n);
         closeModal();
       },
     });
     };
 
-    const openPensionEdit = (label: string, currentVal: number, key: keyof Pension) => {
+    const openPensionEdit = (label: string, currentVal: number, key: 'otpBalance' | 'ipsBalance' | 'pkbBalance') => {
     openModal({
       title: label,
       fields: [{ key: 'value', label, type: 'number', value: currentVal.toString() }],
-      onSave: (vals) => {
+      onSave: (vals, changed, live) => {
         const n = parseLocaleNumber(vals.value, lang);
-        if (!isNaN(n) && n >= 0) updatePension(key, n);
+        if (!isNaN(n) && n >= 0) updatePension(key, changed('value') ? n : live.pension[key] ?? n);
         closeModal();
       },
     });
+    };
+
+    const openForeignPensionEdit = (id: string, name: string, currentVal: number) => {
+    const config: ModalConfig = {
+      title: name,
+      fields: [{ key: 'value', label: t.foreignPension.amount, type: 'number', value: currentVal.toString(), hint: t.foreignPension.balanceHint }],
+      onSave: (vals, changed, live) => {
+        const n = parseLocaleNumber(vals.value, lang);
+        const row = live.pension.foreignPensions?.find(r => r.id === id);
+        // A row deleted meanwhile stays deleted.
+        if (!row) { setModal({ ...config, error: t.foreignPension.rowGone }); return; }
+        if (!isNaN(n) && n >= 0) {
+          updatePension('foreignPensions', withForeignAmount(live.pension.foreignPensions, id, changed('value') ? n : row.amount));
+          markTouched(foreignAmountPath(id));
+        }
+        closeModal();
+      },
+    };
+    openModal(config);
     };
 
     // Add or edit a named savings account (name + balance).
@@ -273,11 +302,11 @@ const AssetPage: React.FC = () => {
         { key: 'name', label: t.assetPage.accountName, type: 'text', value: acc?.name ?? '' },
         { key: 'balance', label: t.savings, type: 'number', value: (acc?.balance ?? 0).toString() },
       ],
-      onSave: (vals) => {
+      onSave: (vals, changed) => {
         const name = vals.name.trim() || t.savings;
         const parsed = parseLocaleNumber(vals.balance, lang);
         const balance = isNaN(parsed) || parsed < 0 ? 0 : parsed;
-        if (acc) updateSavingsAccount(acc.id, { name, balance });
+        if (acc) updateSavingsAccount(acc.id, changed('balance') ? { name, balance } : { name });
         else addSavingsAccount(name, balance);
         closeModal();
       },
@@ -331,7 +360,8 @@ const AssetPage: React.FC = () => {
         key: 'value', label: t.assetPage.bsuTotalDeposited, type: 'number',
         value: liveAssets.bsuTotalDeposited?.toString() ?? '', hint: t.assetPage.bsuTotalDepositedHint,
       }],
-      onSave: (vals) => {
+      onSave: (vals, changed) => {
+        if (!changed('value')) { closeModal(); return; }
         if (vals.value.trim() === '') setBsuTotalDeposited(undefined);
         else {
           const n = parseLocaleNumber(vals.value, lang);
@@ -340,6 +370,51 @@ const AssetPage: React.FC = () => {
         closeModal();
       },
     });
+  };
+  // The portfolio's account type and the tax-free room of an ASK: from the import, else typed in.
+  const account = useMemo(() => portfolioAccount(liveAssets, holdings), [liveAssets, holdings]);
+  const accountSourceBadge = (source: 'import' | 'manual' | null, at: string | null | undefined) =>
+    source === 'import' && at ? <ImportBadge at={at} /> : source === 'manual' ? <ProvenanceBadge kind="custom" /> : null;
+  const depositsDay = account.depositsAsOf
+    ? format(parseISO(account.depositsAsOf), 'PP', { locale: dateFnsLocale(lang) }).replace(/\.$/, '') : '';
+  const taxFreeRoomNote = account.roomUnknown
+    ? t.assetPage.taxFreeRoomWhy[account.roomUnknown]
+    : taxFreeRoomNotes(account).map(n => t.assetPage.taxFreeRoomNotes[n].replace('{date}', depositsDay)).join(' ');
+  const openPortfolioAccountEdit = () => {
+    const p = t.assetPage;
+    // An import that knows the ASK leaves only its deposits to type in.
+    const knownAsk = account.typeSource === 'import';
+    const config: ModalConfig = {
+      title: p.portfolioAccount,
+      fields: [
+        ...(knownAsk ? [] : [{
+          key: 'type', label: p.portfolioAccountType, type: 'select' as const, value: liveAssets.portfolioAccountType ?? '',
+          options: [
+            { value: '', label: p.portfolioAccountUnset },
+            { value: 'aksjesparekonto', label: p.portfolioAccountTypes.aksjesparekonto },
+            { value: 'ordinary', label: p.portfolioAccountTypes.ordinary },
+          ],
+        }]),
+        {
+          key: 'deposits', label: account.type === 'both' ? p.portfolioDepositsBoth : p.portfolioDeposits, type: 'number', value: liveAssets.portfolioDeposits?.toString() ?? '',
+          hint: account.type === 'both' ? p.portfolioDepositsBothHint : p.portfolioDepositsHint, showWhen: (v) => knownAsk || v.type === 'aksjesparekonto',
+        },
+      ],
+      onSave: (vals, changed, live) => {
+        const picked = changed('type') ? vals.type : live.assets.portfolioAccountType;
+        const type = knownAsk ? 'aksjesparekonto' : isPortfolioAccountType(picked) ? picked : undefined;
+        const typed = type === 'aksjesparekonto' && changed('deposits') ? vals.deposits.trim() : '';
+        const n = type === 'aksjesparekonto' && !changed('deposits') ? live.assets.portfolioDeposits
+          : typed === '' ? undefined : parseLocaleNumber(typed, lang);
+        if (n !== undefined && !(Number.isFinite(n) && n >= 0)) {
+          setModal({ ...config, error: t.balanceCheck.invalid });
+          return;
+        }
+        setPortfolioAccount(type, n);
+        closeModal();
+      },
+    };
+    openModal(config);
   };
   // BSU income-tax credit (10%, under-34, non-homeowner) on this year's deposit.
   const bsuAge = pension.birthYear > 1900 ? new Date().getFullYear() - pension.birthYear : -1;
@@ -354,7 +429,7 @@ const AssetPage: React.FC = () => {
       start: { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity, companies: assets.companies },
       homeValue: myValue,
       mortgage: {
-        balance: mortgage.balance, ratePct: mortgage.ratePct, termYears: projMortgageTerm,
+        balance: mortgage.balance, ratePct: mortgage.ratePct, termYears: projMortgageTerm, loanType: mortgage.loanType,
         extraMonthly: mortgagePlanPaydown(mortgage, fixedExpenses, savingsAllocations),
       },
       annualSavings,
@@ -363,9 +438,11 @@ const AssetPage: React.FC = () => {
       monthKey: projectionMonth,
       region,
       ownShare: shares.own,
+      spouse: spouseWealth,
+      foreignWealthByYear: foreignWealthByYear(pension, Number(projectionMonth.slice(0, 4)), 15),
       years: 15,
     }),
-    [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, myValue, mortgage, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own, projectionMonth]
+    [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, myValue, mortgage, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own, spouseWealth, pension, projectionMonth]
   );
   const projectionData = growth.points;
   const mortgageBalances = growth.mortgageByYear;
@@ -406,6 +483,12 @@ const AssetPage: React.FC = () => {
         <p className="mt-3 text-[15px] leading-[1.55] max-w-2xl" style={{ color: 'var(--text-2)' }}>
           {t.assetPage.heroSummaryEquity}{formatCurrency(netWorth)}{t.assetPage.heroSummaryInvestment}{formatCurrency(netInvestment)}{t.assetPage.heroSummaryProperty}{formatCurrency(houseEquity)}{t.assetPage.heroSummaryCash}{formatCurrency(cashTotal)}.
         </p>
+        {hist.mode === 'recorded' && historyGaps[hist.activeKey] && (
+          <HistoryGapNote months={[hist.activeKey]} className="mt-3 pointer-events-auto" />
+        )}
+        {hist.mode === 'recorded' && hist.snapshot?.debtsEstimated && (
+          <p className="mt-3 text-[13px]" style={{ color: 'var(--text-3)' }}>{t.historyFill.monthEstimated}</p>
+        )}
       </header>
 
       {/* A first buyer with a home on this page: it counts in net worth, but its
@@ -438,7 +521,7 @@ const AssetPage: React.FC = () => {
             <div className="flex items-center justify-between gap-2 pb-4 border-b border-[var(--border)]">
               <div className="flex items-center gap-2">
                 <BarChart2 size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{t.marketPositions}</SectionLabel>
+                <SectionLabel as="h2">{t.marketPositions}</SectionLabel>
               </div>
               <div className="flex items-center gap-1 flex-wrap justify-end">
                 {hist.isLive && (
@@ -471,12 +554,42 @@ const AssetPage: React.FC = () => {
                 formatCurrency={formatCurrency}
                 icon={<Shield size={12} className="text-[var(--text-2)]" />}
               />
+              {hist.isLive && region === 'no' && (
+                <AssetRow
+                  label={t.assetPage.portfolioAccountType}
+                  value={0}
+                  onEdit={account.typeSource === 'import' ? undefined : openPortfolioAccountEdit}
+                  formatCurrency={() => (account.type ? t.assetPage.portfolioAccountTypes[account.type] : t.assetPage.portfolioAccountUnset)}
+                  badge={accountSourceBadge(account.typeSource, holdings.importedAt)}
+                />
+              )}
+              {hist.isLive && region === 'no' && (account.type === 'aksjesparekonto' || account.type === 'both') && (
+                <>
+                  <AssetRow
+                    label={account.type === 'both' ? t.assetPage.portfolioDepositsBoth : t.assetPage.portfolioDeposits}
+                    value={account.deposits ?? 0}
+                    onEdit={account.importDecides ? undefined : openPortfolioAccountEdit}
+                    formatCurrency={account.deposits === null ? () => t.assetPage.portfolioAccountUnset : formatCurrency}
+                    badge={accountSourceBadge(account.depositsSource, account.depositsAsOf)}
+                  />
+                  <div className="py-3.5 border-b border-[var(--border)]">
+                    <div className="flex justify-between items-center gap-2 text-[13px] font-medium text-[var(--text-2)]">
+                      <span>{t.assetPage.taxFreeRoom}</span>
+                      <span className="font-mono whitespace-nowrap">
+                        {account.taxFreeRoom === null ? t.assetPage.taxFreeRoomUnknown
+                          : account.taxFreeRoomIsMax ? t.assetPage.taxFreeRoomUpTo.replace('{amount}', formatCurrency(account.taxFreeRoom))
+                          : formatCurrency(account.taxFreeRoom)}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-3)]">{taxFreeRoomNote}</p>
+                  </div>
+                </>
+              )}
               <AssetRow
                 label={t.taxRate}
                 value={assets.taxRate}
-                suffix="%"
                 onEdit={() => openAssetEdit(t.taxRate, assets.taxRate, 'taxRate')}
-                formatCurrency={(v) => v.toFixed(2)}
+                formatCurrency={(v) => fmtPct(v, 2)}
                 icon={<Percent size={12} className="text-[var(--text-2)]" />}
                 badge={<ProvenanceBadge kind={provenanceOf(assets.taxRate, DEFAULT_TAX_RATES.stockTaxRate, 'assets.taxRate' in touched)} />}
               />
@@ -500,7 +613,7 @@ const AssetPage: React.FC = () => {
           <Card data-tour="real-estate" padding="none" className="p-5 md:p-7 space-y-5">
             <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
               <Home size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-              <SectionLabel>{t.realEstate}</SectionLabel>
+              <SectionLabel as="h2">{t.realEstate}</SectionLabel>
             </div>
             <div className="space-y-0">
               <AssetRow
@@ -513,7 +626,7 @@ const AssetPage: React.FC = () => {
               <AssetRow
                 label={t.houseDebt}
                 value={assets.houseDebt}
-                onEdit={() => openAssetEdit(t.houseDebt, assets.houseDebt, 'houseDebt')}
+                onEdit={() => openAssetEdit(t.houseDebt, assets.houseDebt, 'houseDebt', false, mortgage.loanType === 'serial' ? t.loanPage.serialBalanceHint : undefined)}
                 formatCurrency={formatCurrency}
                 isNegative
                 badge={<>{hasCoOwners && <ShareNote label={t.ownership.yourShare} value={formatCurrency(Math.round(myDebt))} />}{staleBadge('assets.houseDebt')}</>}
@@ -530,7 +643,7 @@ const AssetPage: React.FC = () => {
             <Card padding="none" className="p-5 md:p-7 space-y-5">
               <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
                 <Building2 size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{t.bucketCompanies}</SectionLabel>
+                <SectionLabel as="h2">{t.bucketCompanies}</SectionLabel>
               </div>
               <div className="flex justify-between py-1 text-[14px] font-semibold text-[var(--text-1)]">
                 <span>{t.assetPage.companiesShare}</span>
@@ -548,7 +661,7 @@ const AssetPage: React.FC = () => {
           <Card data-tour="pension" padding="none" className="p-5 md:p-7 space-y-5">
             <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
               <Briefcase size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-              <SectionLabel>{t.pensionWealth}</SectionLabel>
+              <SectionLabel as="h2">{t.pensionWealth}</SectionLabel>
             </div>
             <div className="space-y-0">
               <AssetRow
@@ -582,6 +695,16 @@ const AssetPage: React.FC = () => {
                   ))}
                 </>
               )}
+              {readForeignPensions(pension.foreignPensions).filter(f => f.kind === 'account').map(f => (
+                <AssetRow
+                  key={f.id}
+                  label={f.name}
+                  value={f.amount}
+                  onEdit={() => openForeignPensionEdit(f.id, f.name, f.amount)}
+                  formatCurrency={formatCurrency}
+                  badge={staleBadge(foreignAmountPath(f.id))}
+                />
+              ))}
               <div className="flex justify-between py-3 text-[14px] font-semibold text-[var(--text-1)] border-t border-[var(--border)] mt-1">
                 <span>{t.pensionWealth}</span>
                 <span className="font-mono text-[var(--positive)]">{formatCurrency(pensionTotal)}</span>
@@ -599,7 +722,7 @@ const AssetPage: React.FC = () => {
           <Card data-tour="cash-reserves" padding="none" className="p-5 md:p-7 space-y-5">
             <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
               <PiggyBank size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-              <SectionLabel>{t.cashReserves}</SectionLabel>
+              <SectionLabel as="h2">{t.cashReserves}</SectionLabel>
             </div>
             <div className="space-y-0">
               {/* A used BSU is closed: one row with an undo, nothing to edit. */}
@@ -670,7 +793,7 @@ const AssetPage: React.FC = () => {
                         {formatCurrency(bsu.lifetimeRoomLeft)} {t.assetPage.bsuRoomLeft}
                       </span>
                     </div>
-                    <ProgressBar pct={Math.min(100, (bsu.lifetimeCounted / bsu.lifetimeCap) * 100)} square color={bsu.atLifetimeCap ? 'var(--positive)' : 'var(--violet)'} />
+                    <ProgressBar pct={Math.min(100, (bsu.lifetimeCounted / bsu.lifetimeCap) * 100)} square color={bsu.atLifetimeCap ? 'var(--positive)' : 'var(--teal)'} />
                   </div>
                   <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>
                     {t.assetPage.bsuNote} {bsu.lifetimeBasis === 'deposits' ? t.assetPage.bsuBasisDeposits : t.assetPage.bsuBasisBalance}
@@ -756,7 +879,7 @@ const AssetPage: React.FC = () => {
           <Card data-tour="crypto" padding="none" className="p-5 md:p-7 space-y-5">
             <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
               <Bitcoin size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-              <SectionLabel>{t.crypto}</SectionLabel>
+              <SectionLabel as="h2">{t.crypto}</SectionLabel>
             </div>
             <div className="space-y-0">
               <AssetRow
@@ -775,9 +898,8 @@ const AssetPage: React.FC = () => {
               <AssetRow
                 label={t.cryptoTaxRate}
                 value={assets.cryptoTaxRate}
-                suffix="%"
                 onEdit={() => openAssetEdit(t.cryptoTaxRate, assets.cryptoTaxRate, 'cryptoTaxRate')}
-                formatCurrency={(v) => v.toFixed(2)}
+                formatCurrency={(v) => fmtPct(v, 2)}
                 icon={<Percent size={12} className="text-[var(--text-2)]" />}
               />
               <LatentTaxLine
@@ -855,7 +977,7 @@ const AssetPage: React.FC = () => {
         {region === 'no' && (
         <Card padding="none" className="p-5 md:p-7 flex flex-col">
           <div className="flex items-baseline justify-between gap-3 flex-wrap pb-4 border-b border-[var(--border)]">
-            <SectionLabel>{t.wealthTax.title}</SectionLabel>
+            <SectionLabel as="h2">{t.wealthTax.title}</SectionLabel>
             <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-3)' }}>{taxYear}</span>
           </div>
           <div className="mt-5 flex items-end justify-between gap-4 flex-wrap">
@@ -866,32 +988,49 @@ const AssetPage: React.FC = () => {
               >
                 {formatCurrency(Math.round(wealthTax.tax))}
               </div>
-              <div className="text-[12px] mt-1.5" style={{ color: 'var(--text-2)' }}>{t.wealthTax.perYear}</div>
+              <div className="text-[12px] mt-1.5" style={{ color: 'var(--text-2)' }}>{wealthTax.couple ? t.wealthTax.perYearYours : t.wealthTax.perYear}</div>
             </div>
             {wealthTax.tax > 0 && (
               <span
                 className="text-[12px] font-semibold tabular-nums px-2.5 h-7 inline-flex items-center rounded-[6px]"
                 style={{ background: 'var(--surface-3)', color: 'var(--text-2)' }}
               >
-                {wealthTax.effectiveRatePct.toFixed(2)} %
+                {fmtPct(wealthTax.effectiveRatePct, 2)}
               </span>
             )}
           </div>
           <div className="mt-5 space-y-2.5 text-[13px] border-t pt-4 border-[var(--border)]">
             <div className="flex justify-between">
-              <span style={{ color: 'var(--text-2)' }}>{t.wealthTax.taxableWealth}</span>
-              <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.netWealth))}</span>
+              <span style={{ color: 'var(--text-2)' }}>{wealthTax.couple ? t.wealthTax.yourWealth : t.wealthTax.taxableWealth}</span>
+              <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.couple?.ownNetWealth ?? wealthTax.netWealth))}</span>
             </div>
+            {wealthTax.couple && (
+              <div className="flex justify-between gap-3">
+                <span style={{ color: 'var(--text-2)' }}>{wealthTax.couple.assumed ? t.wealthTax.spouseWealthAssumed : t.wealthTax.spouseWealth}</span>
+                <span className="font-semibold tabular-nums whitespace-nowrap" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.couple.spouseNetWealth))}</span>
+              </div>
+            )}
             <div className="flex justify-between">
-              <span style={{ color: 'var(--text-2)' }}>{t.wealthTax.bunnfradrag}</span>
+              <span style={{ color: 'var(--text-2)' }}>{wealthTax.couple ? t.wealthTax.bunnfradragCouple : t.wealthTax.bunnfradrag}</span>
               <span className="tabular-nums" style={{ color: 'var(--text-2)' }}>−{formatCurrency(wealthTax.bunnfradrag)}</span>
             </div>
             <div className="flex justify-between">
               <span style={{ color: 'var(--text-2)' }}>{t.wealthTax.taxedSlice}</span>
               <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.taxableBase))}</span>
             </div>
+            {wealthTax.couple && (
+              <div className="flex justify-between">
+                <span style={{ color: 'var(--text-2)' }}>{t.wealthTax.coupleTax}</span>
+                <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.couple.tax))}</span>
+              </div>
+            )}
           </div>
-          <p className="text-[11px] leading-[1.5] mt-auto pt-4" style={{ color: 'var(--text-3)' }}>{t.wealthTax.note.replace('{threshold}', String(wealthTaxParams(taxYear).primaryHomeHighThreshold / 1_000_000))}</p>
+          <SpouseAssumedNote className="text-[12px] leading-[1.5] pt-4" style={{ color: 'var(--warning)' }} />
+          <p className="text-[11px] leading-[1.5] mt-auto pt-4" style={{ color: 'var(--text-3)' }}>
+            {t.wealthTax.note.replace('{threshold}', String(wealthTaxParams(taxYear).primaryHomeHighThreshold / 1_000_000))}
+            {' '}{wealthTax.couple ? t.wealthTax.noteCouple : t.wealthTax.noteSingle}
+            {foreignWealth > 0 && ` ${t.foreignPension.wealthNote}`}
+          </p>
         </Card>
         )}
       </div>
@@ -900,7 +1039,7 @@ const AssetPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 items-stretch">
         <Card padding="none" className="p-5 md:p-7 flex flex-col">
           <div className="pb-4 border-b border-[var(--border)]">
-            <SectionLabel>{t.charts.allocationTitle}</SectionLabel>
+            <SectionLabel as="h2">{t.charts.allocationTitle}</SectionLabel>
             <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.allocationSub}</p>
           </div>
           <div className="flex-1 min-h-[260px] w-full mt-4">
@@ -911,7 +1050,7 @@ const AssetPage: React.FC = () => {
         </Card>
         <Card padding="none" className="p-5 md:p-7 flex flex-col">
           <div className="pb-4 border-b border-[var(--border)]">
-            <SectionLabel>{t.charts.liquidLockedTitle}</SectionLabel>
+            <SectionLabel as="h2">{t.charts.liquidLockedTitle}</SectionLabel>
             <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.liquidLockedSub}</p>
           </div>
           <div className="flex-1 flex flex-col justify-center mt-6">
@@ -932,7 +1071,7 @@ const AssetPage: React.FC = () => {
       {/* Mortgage payoff over time */}
       <Card padding="none" className="p-5 md:p-7 space-y-4">
         <div className="pb-4 border-b border-[var(--border)]">
-          <SectionLabel>{t.charts.debtPayoffTitle}</SectionLabel>
+          <SectionLabel as="h2">{t.charts.debtPayoffTitle}</SectionLabel>
           <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.debtPayoffSub}</p>
         </div>
         <div className="h-[300px] md:h-[340px] w-full">
@@ -945,7 +1084,7 @@ const AssetPage: React.FC = () => {
       {/* Net-worth composition over time */}
       <Card padding="none" className="p-5 md:p-7 space-y-4">
         <div className="pb-4 border-b border-[var(--border)]">
-          <SectionLabel>{t.charts.compositionTitle}</SectionLabel>
+          <SectionLabel as="h2">{t.charts.compositionTitle}</SectionLabel>
           <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.compositionSub}</p>
         </div>
         <div className="h-[260px] md:h-[300px] w-full">
@@ -962,7 +1101,7 @@ const AssetPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-[var(--border)]">
           <div className="flex items-center gap-2">
             <TrendingUp size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-            <SectionLabel>{t.growthProjection}</SectionLabel>
+            <SectionLabel as="h2">{t.growthProjection}</SectionLabel>
           </div>
           <div className="flex items-center gap-2 text-[11px] font-mono flex-wrap" style={{ color: 'var(--text-2)' }}>
             <RateChip label={t.bucketStocks} value={projGrowthReturn} onClick={() => editRate(t.settings.growthReturnRate, growthReturnRate, setGrowthReturnRate)} />
@@ -1071,7 +1210,13 @@ const AssetPage: React.FC = () => {
         </p>
       </Card>
 
-      {modal && <EditModal {...modal} onCancel={closeModal} />}
+      {modal && (
+        <EditModal
+          {...modal}
+          onSave={(vals, changed) => modal.onSave(vals, changed, { assets: liveAssets, pension: livePension })}
+          onCancel={closeModal}
+        />
+      )}
       {holdingsImport && (
         <Suspense fallback={null}>
           <HoldingsImportModal
@@ -1116,7 +1261,6 @@ function ShareNote({ label, value }: { label: string; value: string }) {
 interface AssetRowProps {
   label: string;
   value: number;
-  suffix?: string;
   onEdit?: () => void;
   formatCurrency: (v: number) => string;
   isNegative?: boolean;
@@ -1124,14 +1268,14 @@ interface AssetRowProps {
   badge?: React.ReactNode;
 }
 
-function AssetRow({ label, value, suffix, onEdit, formatCurrency, isNegative, icon, badge }: AssetRowProps) {
+function AssetRow({ label, value, onEdit, formatCurrency, isNegative, icon, badge }: AssetRowProps) {
   return (
     <div
       role="presentation"
-      className={`flex justify-between items-center group py-3.5 border-b border-[var(--border)] last:border-0 ${onEdit ? 'cursor-pointer' : ''}`}
+      className={`flex justify-between items-center gap-2 group py-3.5 border-b border-[var(--border)] last:border-0 ${onEdit ? 'cursor-pointer' : ''}`}
       onClick={onEdit}
     >
-      <span className={`text-[13px] font-medium flex items-center gap-1.5 min-w-0 [overflow-wrap:anywhere] ${onEdit ? 'text-[var(--text-1)]' : 'text-[var(--text-2)]'}`}>
+      <span className={`text-[13px] font-medium flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 [overflow-wrap:anywhere] ${onEdit ? 'text-[var(--text-1)]' : 'text-[var(--text-2)]'}`}>
         {icon}
         {label}
         {badge}
@@ -1144,13 +1288,13 @@ function AssetRow({ label, value, suffix, onEdit, formatCurrency, isNegative, ic
             className="inline-flex items-center gap-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg-raised)] px-2.5 py-1.5 group-hover:border-[var(--brass-dim)] group-hover:bg-[var(--bg-elev)] transition-colors"
           >
             <span className={`text-[13px] font-mono font-medium whitespace-nowrap ${isNegative ? 'text-[var(--negative)]' : 'text-[var(--text-1)]'}`}>
-              {isNegative ? '−' : ''}{formatCurrency(value)}{suffix}
+              {isNegative ? '−' : ''}{formatCurrency(value)}
             </span>
             <Edit2 size={12} className="text-[var(--text-3)] shrink-0" />
           </button>
         ) : (
           <span className={`text-[13px] font-mono font-medium whitespace-nowrap ${isNegative ? 'text-[var(--negative)]' : 'text-[var(--text-2)]'}`}>
-            {isNegative ? '−' : ''}{formatCurrency(value)}{suffix}
+            {isNegative ? '−' : ''}{formatCurrency(value)}
           </span>
         )}
       </div>
@@ -1200,7 +1344,7 @@ function SavingsAccountRow({
           type="button"
           onClick={onRemove}
           aria-label={removeLabel}
-          className="text-[var(--text-2)] hover:text-[var(--negative)] sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0"
+          className="text-[var(--text-2)] hover:text-[var(--negative)] row-action shrink-0"
         >
           <Trash2 size={13} />
         </button>
@@ -1210,6 +1354,7 @@ function SavingsAccountRow({
 }
 
 function RateChip({ label, value, onClick }: { label: string; value: number; onClick: () => void }) {
+  const { fmtPct } = usePct();
   return (
     <button
       type="button"
@@ -1220,7 +1365,7 @@ function RateChip({ label, value, onClick }: { label: string; value: number; onC
       onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-2)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
     >
       <span>{label}</span>
-      <span className="font-semibold tabular-nums">{value}%</span>
+      <span className="font-semibold tabular-nums">{fmtPct(value)}</span>
       <Edit2 size={9} strokeWidth={2.5} />
     </button>
   );

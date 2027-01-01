@@ -3,6 +3,7 @@ import { format, subMonths } from 'date-fns';
 import { ArrowDown, ArrowUp, ArrowUpDown, Building2, Check, Database, ExternalLink, LineChart, Plus, Tag, Upload } from 'lucide-react';
 import { Area, ComposedChart, Line, ReferenceLine, Tooltip, XAxis, YAxis, CartesianGrid } from 'recharts';
 import { ResponsiveContainer } from '../../components/charts/ResponsiveContainer';
+import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { useMarketData, MarketImportError } from '../../hooks/useMarketData';
 import { useBalanceHistory } from '../../hooks/useBalanceHistory';
@@ -54,7 +55,6 @@ const fmtDate = (d: string) => {
   return m ? `${m[3]}.${m[2]}.${m[1]}` : d;
 };
 
-const pct = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} %`;
 
 type SoldKey = 'address' | 'bra' | 'soldOn' | 'askingPrice' | 'soldPrice' | 'perSqm' | 'vsAsking';
 type ListKey = 'address' | 'bra' | 'bedrooms' | 'total' | 'perSqm' | 'felleskost' | 'change' | 'days';
@@ -136,6 +136,7 @@ const filterInput =
  */
 const MarketPanel: React.FC = () => {
   const { t, lang, formatCurrencyShort, residences, assets, updateAsset, kvmpris, loadKvmpris, demoMode } = useFinance();
+  const { fmtSignedPct } = usePct();
   const mk = t.boligPage.market;
   const home = currentResidence(residences ?? []);
   const postnr = home?.postalCode && /^\d{4}$/.test(home.postalCode) ? home.postalCode : undefined;
@@ -222,7 +223,7 @@ const MarketPanel: React.FC = () => {
             <p className="text-[13px]" style={{ color: 'var(--text-2)' }}>{demoMode ? mk.demo : mk.loadError}</p>
           ) : (
             <div className="space-y-4">
-              <SectionLabel icon={<Building2 />}>{mk.offTitle}</SectionLabel>
+              <SectionLabel as="h2" icon={<Building2 />}>{mk.offTitle}</SectionLabel>
               <p className="text-[14px] leading-[1.6]" style={{ color: 'var(--text-2)' }}>{mk.offBody}</p>
               <Button variant="primary" disabled={!status || busy} onClick={() => void run(() => setEnabled(true))}>
                 {mk.offCta}
@@ -381,7 +382,7 @@ const MarketPanel: React.FC = () => {
 
       {/* ── Value of the current home ── */}
       <Card padding="lg">
-        <SectionLabel icon={<LineChart />}>{mk.valueTitle}</SectionLabel>
+        <SectionLabel as="h2" icon={<LineChart />}>{mk.valueTitle}</SectionLabel>
         {!home || !postnr || !size ? (
           <p className="mt-3 text-[13px]" style={{ color: 'var(--text-2)' }}>{mk.valueNeedsHome}</p>
         ) : !valuation ? (
@@ -444,7 +445,7 @@ const MarketPanel: React.FC = () => {
                   {valuation.timeAdjusted && ` · ${mk.valueAdjusted}`}
                 </span>
                 <span>{mk.valuePerSqm.replace('{amount}', formatCurrencyShort(valuation.perSqm.mid))}</span>
-                {valuation.overAskingPct != null && <span>{mk.valueOverAsking.replace('{pct}', pct(valuation.overAskingPct))}</span>}
+                {valuation.overAskingPct != null && <span>{mk.valueOverAsking.replace('{pct}', fmtSignedPct(valuation.overAskingPct))}</span>}
                 {ssbEstimate != null && <span>{mk.valueSsb.replace('{amount}', formatCurrencyShort(ssbEstimate))}</span>}
               </div>
             </div>
@@ -516,7 +517,7 @@ const MarketPanel: React.FC = () => {
       {/* ── Sold homes ── */}
       <Card padding="lg">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <SectionLabel icon={<Tag />}>{countLabel(mk.soldTitle, filteredSold.length, sales.length, soldFiltered)}</SectionLabel>
+          <SectionLabel as="h2" icon={<Tag />}>{countLabel(mk.soldTitle, filteredSold.length, sales.length, soldFiltered)}</SectionLabel>
           {actions}
         </div>
         {importMsg && (
@@ -592,7 +593,7 @@ const MarketPanel: React.FC = () => {
                       <td className={`${td} text-right font-mono font-medium`} style={{ color: 'var(--text-1)' }}>{formatCurrencyShort(s.soldPrice)}</td>
                       <td className={`${td} text-right font-mono`} style={{ color: 'var(--text-2)' }}>{ppm != null ? formatCurrencyShort(ppm) : '–'}</td>
                       <td className={`${td} text-right font-mono`} style={{ color: over == null ? 'var(--text-3)' : over >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
-                        {over != null ? pct(over) : '–'}
+                        {over != null ? fmtSignedPct(over) : '–'}
                       </td>
                     </tr>
                   );
@@ -611,7 +612,7 @@ const MarketPanel: React.FC = () => {
 
       {/* ── Homes for sale ── */}
       <Card padding="lg">
-        <SectionLabel icon={<Building2 />}>{countLabel(mk.listingsTitle, filteredListings.length, listings.length, listFiltered)}</SectionLabel>
+        <SectionLabel as="h2" icon={<Building2 />}>{countLabel(mk.listingsTitle, filteredListings.length, listings.length, listFiltered)}</SectionLabel>
         {listings.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
             {sizeFilter(listMin, listMax, setListMin, setListMax)}
@@ -670,7 +671,7 @@ const MarketPanel: React.FC = () => {
 
       {/* ── Data and controls ── */}
       <Card padding="lg">
-        <SectionLabel icon={<Database />}>{mk.dataTitle}</SectionLabel>
+        <SectionLabel as="h2" icon={<Database />}>{mk.dataTitle}</SectionLabel>
         <p className="mt-1 text-[12px] font-mono" style={{ color: 'var(--text-3)' }}>
           {mk.dataCounts.replace('{listings}', String(status.listings)).replace('{sales}', String(status.sales))}
         </p>

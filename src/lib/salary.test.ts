@@ -99,7 +99,7 @@ describe('jobIdForHoursSnapshot', () => {
   const jobs = [job('A', 37.5), job('B', 37.5)];
   const salaries = [sal('a', '2016-01', 400000, 'A'), sal('b', '2021-01', 600000, 'B')];
   const before = [snap('hA', '2018-01', 20), snap('hB', '2021-01', 40), snap('h0', '2015-06', 30)];
-  const after = before.map(h => ({ ...h, jobId: jobIdForHoursSnapshot(h, salaries) }));
+  const after = before.map(h => ({ ...h, jobId: jobIdForHoursSnapshot(h, salaries, jobs) }));
   const hoursFor = (month: string, list: HoursSnapshot[]) => hoursAt(month, list, jobs, salaryAt(month, salaries));
 
   it('picks the job whose salary was active at the snapshot month', () => {
@@ -116,7 +116,7 @@ describe('jobIdForHoursSnapshot', () => {
 
   it("stops an earlier job's snapshot carrying into a later job that has none of its own", () => {
     const noB = [snap('hA', '2018-01', 20)];
-    const moved = noB.map(h => ({ ...h, jobId: jobIdForHoursSnapshot(h, salaries) }));
+    const moved = noB.map(h => ({ ...h, jobId: jobIdForHoursSnapshot(h, salaries, jobs) }));
     expect(hoursFor('2019-06', moved)).toBe(20);
     expect(hoursFor('2022-01', noB)).toBe(20);
     expect(hoursFor('2022-01', moved)).toBe(37.5); // B's contracted hours

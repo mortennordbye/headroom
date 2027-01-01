@@ -8,7 +8,7 @@ import {
 import { answersFromModel } from '../lib/companyQuickFromModel';
 import { NumberRow } from './ui/NumberRow';
 import { BlockChip, FoldBlock, Gives, GivesNum } from './CompanyBlocks';
-import { fill, useBlockNav } from './companyBlockNav';
+import { blockNo, fill, useBlockNav } from './companyBlockNav';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
 import ConfirmModal from './ConfirmModal';
@@ -64,9 +64,9 @@ export function CompanyQuickSetup({ model, setModel, ctx, askResale = 0 }: {
   // Your rate: your own in the model, else the calculator's billed rate when it is set, as before.
   const derived = useMemo(() => {
     if (saved) return null;
-    const a = answersFromModel(model);
+    const a = answersFromModel(model, ctx);
     return model.self?.hourlyRate == null && billingConfig.billedHourly != null ? { ...a, rateYou: billingConfig.billedHourly } : a;
-  }, [saved, model, billingConfig.billedHourly]);
+  }, [saved, model, ctx, billingConfig.billedHourly]);
   const fromModel = (): Draft => saved
     ? { answers: saved.answers, uncertain: saved.uncertain, dontKnow: saved.dontKnow }
     : { answers: derived ?? QUICK_DEFAULTS, uncertain: [], dontKnow: [] };
@@ -330,7 +330,7 @@ export function CompanyQuickSetup({ model, setModel, ctx, askResale = 0 }: {
   return (
     <FoldBlock
       id="quick"
-      n={2}
+      n={blockNo('quick')}
       title={c.quickTitle}
       chip={guesses > 0 ? <BlockChip tone="warning">{c.chipGuesses.replace('{n}', String(guesses))}</BlockChip> : undefined}
       summary={run}

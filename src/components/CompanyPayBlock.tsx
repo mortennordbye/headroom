@@ -7,6 +7,7 @@ import { salaryAxis } from '../lib/salaryAxis';
 import { AddButton, FlexBar, IconButton, TextRow } from './companyPieces';
 import { useCompanyFormat } from './companyFormat';
 import { BlockChip } from './CompanyBlocks';
+import { WhatIfNotHere } from './CompanyScenarioStrip';
 import { NumberRow } from './ui/NumberRow';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { SectionLabel } from './ui/SectionLabel';
@@ -25,7 +26,7 @@ const PRINT_CLASS = 'print-company-pay';
  * timesheet numbers and public market figures; the model's estimates (fair
  * salary, ceiling) are for preparing and stay out of it.
  */
-export function CompanyPayBlock({ model, setModel, p, y, market }: {
+export function CompanyPayBlock({ model, setModel, p, y, market, year }: {
   model: CompanyModel;
   setModel: Dispatch<SetStateAction<CompanyModel>>;
   /** payComparison, from the panel. */
@@ -33,6 +34,8 @@ export function CompanyPayBlock({ model, setModel, p, y, market }: {
   /** youEconomics today, from the panel. */
   y: YouEconomics;
   market: { median: number | null; band: { low: number; high: number } | null };
+  /** The model year. */
+  year: number;
 }) {
   const { t } = useFinance();
   const c = t.companyModel;
@@ -78,6 +81,8 @@ export function CompanyPayBlock({ model, setModel, p, y, market }: {
         {share && <Button size="sm" variant="secondary" leadingIcon={<Printer />} onClick={print}>{c.payPrint}</Button>}
       </div>
 
+      {/* Not in the view you show to others. */}
+      {!share && <WhatIfNotHere model={model} year={year} />}
       {!share && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5" data-testid="pay-inputs">
           <div data-guide-field="target">
@@ -110,7 +115,7 @@ export function CompanyPayBlock({ model, setModel, p, y, market }: {
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
             <SummaryTile label={c.paySalaryNow} value={f.kr(p.now.gross)} sub={c.payPer100.replace('{v}', per100(p.now))} />
             {p.target && (
-              <SummaryTile label={c.payTargetTile} value={f.kr(p.target.gross)} color="var(--teal)"
+              <SummaryTile label={c.payTargetTile} value={f.kr(p.target.gross)} color="var(--violet)"
                 sub={c.payTargetSub.replace('{pct}', `${up >= 0 ? '+' : '−'}${f.nf(Math.abs(up), 1)} %`).replace('{v}', per100(p.target))} />
             )}
             {p.billedSoFar != null && (
@@ -205,11 +210,11 @@ function SalaryScale({ now, target, market, extra, estimates }: {
   const f = useCompanyFormat();
   const marks: Mark[] = [
     { key: 'now', value: now, label: c.axisNow, color: 'var(--brass)', strong: true },
-    ...(target ? [{ key: 'target', value: target, label: c.payScaleTarget, color: 'var(--teal)', strong: true }] : []),
+    ...(target ? [{ key: 'target', value: target, label: c.payScaleTarget, color: 'var(--violet)', strong: true }] : []),
     ...(market.median != null ? [{ key: 'market', value: market.median, label: c.axisMarket, color: 'var(--text-2)' }] : []),
     ...extra.filter((x) => x.value > 0).map((x, i) => ({ key: `extra-${i}`, value: x.value, label: x.label || '–', color: 'var(--text-2)' })),
     ...(estimates?.fair != null ? [{ key: 'fair', value: estimates.fair, label: c.axisFair, color: 'var(--forest-light)', estimate: true }] : []),
-    ...(estimates?.ceiling != null ? [{ key: 'ceiling', value: estimates.ceiling, label: c.axisCeiling, color: 'var(--rust)', estimate: true }] : []),
+    ...(estimates?.ceiling != null ? [{ key: 'ceiling', value: estimates.ceiling, label: c.axisCeiling, color: 'var(--negative)', estimate: true }] : []),
   ].filter((m) => m.value > 0);
   // Nothing to place: no salary on the salary page, no target and no market figure.
   if (!marks.length) return null;
@@ -234,7 +239,7 @@ function SalaryScale({ now, target, market, extra, estimates }: {
     <div className="relative mx-2" style={{ height: axisTop + 34 }} role="img" aria-label={aria} data-testid="pay-scale">
       <div className="absolute left-0 right-0 h-[4px] rounded-full" style={{ top: axisTop, background: 'var(--rule)' }} />
       {market.band && (
-        <div className="absolute h-[4px] rounded-full" style={{ top: axisTop, left: `${x(market.band.low)}%`, width: `${x(market.band.high) - x(market.band.low)}%`, background: 'var(--text-3)', opacity: 0.6 }} />
+        <div className="absolute h-[4px] rounded-full" style={{ top: axisTop, left: `${x(market.band.low)}%`, width: `${x(market.band.high) - x(market.band.low)}%`, background: 'var(--chart-6)', opacity: 0.6 }} />
       )}
       {target && target !== now && (
         <div className="absolute h-[4px] rounded-full" style={{ top: axisTop, left: `${x(Math.min(now, target))}%`, width: `${Math.abs(x(target) - x(now))}%`, background: 'var(--teal)' }} />

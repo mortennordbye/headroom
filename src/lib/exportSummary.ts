@@ -47,6 +47,8 @@ export function summarizeExport(p: Partial<ExportPayload>): SummarySection[] {
         { key: 'bonuses', kind: 'count', count: len(p.bonuses) },
         { key: 'overtime', kind: 'count', count: len(p.overtime) },
         { key: 'hoursLogs', kind: 'count', count: len(p.hoursSnapshots) },
+        // Only listed when there is something: most users bill no client.
+        ...(len(p.billedHours) > 0 ? [{ key: 'billedHours', kind: 'count' as const, count: len(p.billedHours) }] : []),
       ],
     },
     {

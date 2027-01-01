@@ -1,0 +1,14 @@
+{
+  "id": "mark_outlays_refunded-too-much",
+  "tool": "mark_outlays_refunded",
+  "args": {
+    "ids": [
+      "t6"
+    ],
+    "amount": 451
+  },
+  "isError": true,
+  "result": "Error: amount is more than the 450 kr open on the outlay",
+  "saved": {},
+  "savedOutside": {}
+}

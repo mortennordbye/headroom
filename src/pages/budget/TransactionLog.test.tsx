@@ -20,6 +20,7 @@ const ctx = {
   t: translations.en,
   lang: 'en',
   currentMonth: new Date('2026-12-01T00:00:00'),
+  setCurrentMonth: vi.fn(),
   dailyData: [day],
   dailyTransactions: [] as DailyTransaction[],
   setDailyTransactions: vi.fn(),
@@ -31,6 +32,8 @@ const ctx = {
   accountFilter: null,
   internalTransferIds: new Set<string>(),
   labelRules: [],
+  savings: [{ id: 's1', name: 'Buffer', amount: 3000, destinationKind: 'bufferAccount', accountNumber: '12345678903' }],
+  assets: {},
   formatCurrency: (n: number) => `kr ${n}`,
 };
 
@@ -98,6 +101,26 @@ describe('a paid card bill', () => {
   });
 });
 
+describe('a search with hits in other months', () => {
+  it('links to the newest six months, with the count, and opens the month', () => {
+    const here = tx({ description: 'Kiosk' });
+    ctx.dailyData = [{ ...day, transactions: [here] }];
+    ctx.dailyTransactions = [
+      here,
+      ...['2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10'].map(m => tx({ date: `${m}-03`, description: 'Kiosk' })),
+      tx({ date: '2026-10-09', description: 'Kiosk' }),
+      tx({ date: '2026-11-09', description: 'Other' }),
+    ];
+    render();
+    click(translations.en.operationalLog);
+    type(document.querySelector('input[type="search"], input[placeholder]')!, 'kiosk');
+    const links = [...document.querySelectorAll('button')].filter(b => /^\w{3} \d{4} \(\d+\)$/.test(b.textContent.trim()));
+    expect(links.map(b => b.textContent)).toEqual(['Oct 2026 (2)', 'Sep 2026 (1)', 'Aug 2026 (1)', 'Jul 2026 (1)', 'Jun 2026 (1)', 'May 2026 (1)']);
+    act(() => { links[0].click(); });
+    expect(ctx.setCurrentMonth).toHaveBeenCalledWith(new Date('2026-10-01T00:00:00'));
+  });
+});
+
 describe('TransactionLog', () => {
   it('adds to the latest transactions, not the ones from when the form opened', () => {
     render();
@@ -117,6 +140,28 @@ describe('TransactionLog', () => {
 
     const saved: DailyTransaction[] = ctx.setDailyTransactions.mock.calls.at(-1)![0];
     expect(saved.map(t => t.description)).toEqual(['Arrived meanwhile', 'Coffee']);
+  });
+
+  it('stores the savings account picked, and refuses a typed number that is not valid', () => {
+    render();
+    click(translations.en.operationalLog);
+    click(translations.en.add);
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const inputs = () => [...dialog.querySelectorAll('input')] as HTMLInputElement[];
+    const account = [...dialog.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === '12345678903'))!;
+    const choose = (value: string) => act(() => { account.value = value; account.dispatchEvent(new Event('change', { bubbles: true })); });
+    const submit = () => act(() => { (dialog.querySelector('button[type="submit"]') as HTMLButtonElement).click(); });
+    expect([...account.options].map(o => o.text)).toContain('Buffer · 1234.56.78903');
+    type(inputs()[0], 'Moved');
+    type(inputs()[1], '4500');
+    choose('other');
+    type(inputs().find(i => i.placeholder === '1234.56.78903')!, '1234.56.78901');
+    submit();
+    expect(ctx.setDailyTransactions).not.toHaveBeenCalled();
+    expect(dialog.textContent).toContain(translations.en.savingDialog.accountNumberInvalid);
+    choose('12345678903');
+    submit();
+    expect((ctx.setDailyTransactions.mock.calls.at(-1)![0] as DailyTransaction[])[0]).toMatchObject({ amount: 4500, counterpartyAccountNumber: '12345678903' });
   });
 
   it('quotes a category that contains a double quote in the CSV export', async () => {

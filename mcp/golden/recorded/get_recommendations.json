@@ -6,11 +6,11 @@
   "result": {
     "monthKey": "2026-12",
     "budgetPlan": {
-      "recommendedSpending": 19238,
-      "recommendedInvestment": 4413,
+      "recommendedSpending": 19256,
+      "recommendedInvestment": 4419,
       "conservativeMode": false,
       "conservativeReason": null,
-      "suggestedInvestment": 4413
+      "suggestedInvestment": 4419
     },
     "bufferTarget": {
       "riskProfile": null,
@@ -29,9 +29,9 @@
     },
     "incomeChangeBuffer": null,
     "goalGlidePaths": [],
-    "plannedMonthlySaving": 6413,
+    "plannedMonthlySaving": 6419,
     "planLoanPaydown": 0,
-    "savingsRateTargetOfIncomePct": 13.6,
+    "savingsRateTargetOfIncomePct": 13.7,
     "savingsRate": {
       "trailingRate": 49,
       "belowTarget": false,
@@ -41,11 +41,7 @@
     "history": {
       "mortgageMonthsAhead": null,
       "debtAheadBy": null,
-      "equity6": {
-        "months": 6,
-        "abs": 1760000,
-        "pct": 78.62843418621358
-      },
+      "equity6": null,
       "equity12": null
     }
   },

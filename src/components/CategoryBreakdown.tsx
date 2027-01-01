@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { format, subMonths } from 'date-fns';
 import { ChevronRight, TrendingUp, TrendingDown, Circle, Wallet, Search, X } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, type DailyTransaction } from '../context/FinanceContext';
 import { categoryMeta, isCategoryKey } from '../lib/categories';
 import { CATEGORY_ICONS } from './categoryIcons';
@@ -17,7 +18,8 @@ import { ProgressBar } from './ui/ProgressBar';
 export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (tx: DailyTransaction) => void } = {}) {
   // Spending analysis honors the Budget page's per-account filter (and drops
   // internal transfers) via visibleBudgetTransactions.
-  const { t, currentMonth, visibleBudgetTransactions: dailyTransactions, labelRules, formatCurrency, reconciliation } = useFinance();
+  const { t, currentMonth, visibleBudgetTransactions: dailyTransactions, labelRules, formatCurrencyShort: formatCurrency, formatCurrency: formatExact, reconciliation } = useFinance();
+  const { fmtSignedPct } = usePct();
   const [open, setOpen] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
@@ -38,7 +40,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
   );
 
   const label = (cat: string) => (isCategoryKey(cat) ? t.categoryLabels[cat] : cat);
-  const color = (cat: string) => categoryMeta(cat)?.color ?? CHART.textDim;
+  const color = (cat: string) => categoryMeta(cat)?.color ?? CHART.other;
 
   const txForCategory = (cat: string) =>
     dailyTransactions
@@ -128,7 +130,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
                         </span>
                         {label(cat)}
                       </span>
-                      <span className="font-mono text-[var(--text-2)] tabular-nums">{formatCurrency(tx.amount)}</span>
+                      <span className="font-mono text-[var(--text-2)] tabular-nums">{formatExact(tx.amount)}</span>
                     </span>
                   </button>
                 </li>
@@ -189,7 +191,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
                       tone={r.pct > 0 ? 'negative' : r.pct < 0 ? 'positive' : 'muted'}
                       icon={r.pct > 0 ? <TrendingUp /> : r.pct < 0 ? <TrendingDown /> : undefined}
                     >
-                      {`${r.pct > 0 ? '+' : ''}${Math.round(r.pct)}%`}
+                      {fmtSignedPct(r.pct, 0)}
                     </DeltaChip>
                   )}
                   {r.pct === null && !spentLastMonth.has(r.category) && (
@@ -215,7 +217,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
                       <span className="font-mono text-[10px] text-[var(--text-3)] tabular-nums">{tx.date.slice(8, 10)}.</span>
                       <span className="truncate text-[var(--text-1)]">{txDisplayName(tx, labelRules)}</span>
                     </button>
-                    <span className="font-mono tabular-nums shrink-0">{formatCurrency(tx.amount)}</span>
+                    <span className="font-mono tabular-nums shrink-0">{formatExact(tx.amount)}</span>
                   </li>
                 ))}
               </ul>

@@ -71,11 +71,14 @@ export const TAX_PARAMS: Record<number, TaxParams> = {
     ],
     dividendUpwardFactor: 1.72,
   },
-  // Regjeringen, Skattesatser 2027: the 2027 rates after the budget agreement
-  // (https://www.regjeringen.no/no/tema/okonomi-og-budsjett/skatter-og-avgifter/skatte-og-avgiftssatser/skattesatser-2027/id3173438/).
-  // Stortinget votes on the 2027 tax decisions in mid-December 2026, which may
-  // still change them. The wage figures match Skatteetaten's 2027 trekkrutine
-  // (TREKK_PARAMS[2027] in forskuddstrekk.ts).
+  // Adopted by Stortinget 14 December 2026: Stortingets skattevedtak 2027
+  // (https://lovdata.no/dokument/STV/forskrift/2026-12-14-2922) and, for the
+  // trygdeavgift rates, https://lovdata.no/dokument/STV/forskrift/2026-12-14-2923.
+  // Set in law, not in the vote: the trygdeavgift lower limit (folketrygdloven
+  // § 23-3), the minstefradrag rate (skatteloven § 6-32) and the dividend factor
+  // (§ 10-11).
+  // The wage figures match Skatteetaten's 2027 trekkrutine (TREKK_PARAMS[2027]
+  // in forskuddstrekk.ts).
   2027: {
     skattAlminneligRate: 0.22,
     trygdeavgiftRate: 0.075,
@@ -127,6 +130,30 @@ export const IPS_MAX_DEDUCTION: Record<number, number> = {
 /** The IPS deduction cap for an income year: the newest known year at or before it. */
 export function ipsMaxDeduction(year: number = taxYearNow()): number {
   return IPS_MAX_DEDUCTION[knownYear(IPS_MAX_DEDUCTION, year)];
+}
+
+/**
+ * The amounts in skatteloven § 7-2 for a home the owner uses, per income year.
+ * Checked for 2026 (Skatte-ABC 2025/2026 B-17-4.3, B-17-4.5 and B-17-5.4) and 2027
+ * (Lovvedtak 20 (2026-2027) of 14 December 2026 does not change § 7-2).
+ */
+export interface LettingTaxParams {
+  /** First paragraph letter b: rent for all or most of the home, tax-free up to this. */
+  ownHomeLimit: number;
+  /** Second paragraph: rent from short lets and from a holiday home, tax-free up to this. */
+  flatRateFree: number;
+  /** Second paragraph: the taxable part of the rent above `flatRateFree`. */
+  flatRateShare: number;
+}
+
+export const LETTING_TAX_PARAMS: Record<number, LettingTaxParams> = {
+  // 15 000 kr from income year 2025 (lov 20 December 2024 no. 86).
+  2025: { ownHomeLimit: 20_000, flatRateFree: 15_000, flatRateShare: 0.85 },
+};
+
+/** The § 7-2 amounts for an income year: the newest known year at or before it. */
+export function lettingTaxParams(year: number = taxYearNow()): LettingTaxParams {
+  return LETTING_TAX_PARAMS[knownYear(LETTING_TAX_PARAMS, year)];
 }
 
 // Mortgage-interest tax deduction (rentefradrag) rate. This is not a per-loan
@@ -323,7 +350,10 @@ export const PENSION_TAX_PARAMS: Record<number, PensionTaxParams> = {
     skattefradragT2From: 437_100,
     skattefradragT2Rate: 0.060,
   },
-  // Regjeringen, Skattesatser 2027 (after the budget agreement; see TAX_PARAMS[2027]).
+  // Stortingets skattevedtak 2027 §§ 6-1 and 6-5 (see TAX_PARAMS[2027]); reduction
+  // rates: skatteloven § 16-1; minstefradrag rate: § 6-32. On 31 December 2026 the
+  // Norwegian skatteetaten.no/satser page showed 305 250 for tier 1; the adopted
+  // text and Skatteetaten's English page say 306 250.
   2027: {
     minstefradragRate: 0.40,
     minstefradragMax: 77_950,
@@ -352,10 +382,22 @@ function pensionTaxCredit(gross: number, PP: PensionTaxParams): number {
  * Tax on gross annual pension income in drawdown. Norwegian model only (in
  * generic mode the caller should apply its flat rate). Returns the same shape as
  * calcNorwegianTax so tiles/memos stay uniform.
+ *
+ * `abroadApart` is pension from abroad whose income tax is not worked out here (a
+ * tax treaty exempts or limits it). It is not in `gross`, but it still counts twice:
+ *   - skatteloven § 16-1 (3): "Pensjonsinntekt fra utlandet som ikke er
+ *     skattepliktig hit, inngår i samlet pensjonsinntekt mv. etter dette ledd", so
+ *     it reduces the credit.
+ *   - Trygdeavgift: "Skatteetaten beregner trygdeavgift av bruttoytelsen uavhengig
+ *     av om en eventuell skatteavtale begrenser norsk beskatningsrett" (samhandlings-
+ *     rutine Nav-Skatteetaten utland, "Skatteberegningen", 1 December 2026). The
+ *     page's exception (pension only from another EEA country, no Norwegian pension,
+ *     pay or business income) is not modelled: the app does not know the EEA countries.
  */
 export function calcPensionIncomeTax(
   grossPensionAnnual: number,
   year: number = taxYearNow(),
+  abroadApart = 0,
 ): NorwegianTaxBreakdown {
   const P = taxParams(year);
   const PP = PENSION_TAX_PARAMS[knownYear(PENSION_TAX_PARAMS, year)];
@@ -368,11 +410,12 @@ export function calcPensionIncomeTax(
 
   // Pension is personinntekt, so the trinnskatt brackets apply.
   const trinn = trinnskatt(gross, P.trinnskatt);
-  const trygde = gross * PP.trygdeavgiftRate;
+  const trygde = (gross + abroadApart) * PP.trygdeavgiftRate;
 
   const rawTax = inntektsskatt + trinn + trygde;
   // The credit is non-refundable — it can only cancel tax already owed.
-  const credit = Math.min(pensionTaxCredit(gross, PP), rawTax);
+  // Without a pension taxed here there is none (§ 16-1 (1)).
+  const credit = gross > 0 ? Math.min(pensionTaxCredit(gross + abroadApart, PP), rawTax) : 0;
   const totalTax = Math.max(0, rawTax - credit);
 
   const netAnnual = gross - totalTax;
@@ -403,8 +446,15 @@ export function calcPensionIncomeTax(
 // primary-home discount gives no reduction; a secondary home is valued at 100 %,
 // so it gives none either.
 //
-// Simplification (a "good-enough" estimate, not a tax return): single-person
-// bunnfradrag (no spousal doubling).
+// Spouses (`WealthTaxComponents.spouse`) are taxed together: skatteloven § 2-10
+// assesses the couple's joint net wealth, with every threshold doubled
+// (`SPOUSE_THRESHOLD_FACTOR`), and § 2-13 splits the tax by each one's net
+// wealth. One with more debt than wealth passes the excess debt to the other
+// (§ 4-30 third paragraph) and pays none of the tax.
+//
+// Simplification: § 4-19 second paragraph reduces the debt on the couple's joint
+// assets and debt. The spouse is known only by their net wealth, so the user's
+// debt is reduced on the user's own assets.
 
 export interface WealthTaxParams {
   /** Personal deduction per person — net wealth below this is untaxed. */
@@ -415,6 +465,8 @@ export interface WealthTaxParams {
   primaryHomeRate: number;
   primaryHomeHighThreshold: number;
   primaryHomeHighRate: number;
+  /** Holiday home: the most it can be valued at (skatteloven § 4-10 sixth paragraph). */
+  holidayHomeMaxRate: number;
   /** Listed shares & equity funds valuation rate (aksjerabatt). */
   sharesRate: number;
 }
@@ -429,6 +481,7 @@ export const WEALTH_TAX_PARAMS: Record<number, WealthTaxParams> = {
     primaryHomeRate: 0.25,
     primaryHomeHighThreshold: 10_000_000,
     primaryHomeHighRate: 0.70,
+    holidayHomeMaxRate: 0.30,
     sharesRate: 0.80,
   },
   // Skatteetaten 2026: skatteetaten.no/satser/formuesskatt and
@@ -442,9 +495,10 @@ export const WEALTH_TAX_PARAMS: Record<number, WealthTaxParams> = {
     primaryHomeRate: 0.25,
     primaryHomeHighThreshold: 14_000_000,
     primaryHomeHighRate: 0.70,
+    holidayHomeMaxRate: 0.30,
     sharesRate: 0.80,
   },
-  // Regjeringen, Skattesatser 2027 (after the budget agreement; see TAX_PARAMS[2027]):
+  // Stortingets skattevedtak 2027 §§ 2-1 and 2-3 (see TAX_PARAMS[2027]), skatteloven §§ 4-10 and 4-12:
   // innslagspunkt 1 990 000 kr (kommune 0.35 % + stat 0.65 %), stat trinn 2 from
   // 21.5 mill. kr (0.75 %); primary home 25 % up to 14 mill. kr, 70 % above.
   2027: {
@@ -456,9 +510,18 @@ export const WEALTH_TAX_PARAMS: Record<number, WealthTaxParams> = {
     primaryHomeRate: 0.25,
     primaryHomeHighThreshold: 14_000_000,
     primaryHomeHighRate: 0.70,
+    holidayHomeMaxRate: 0.30,
     sharesRate: 0.80,
   },
 };
+
+/**
+ * Spouses taxed together get every threshold doubled. Stortingets skattevedtak
+ * §§ 2-1 and 2-3 state the doubled amounts each year: 3 520 000 and 41 400 000
+ * for 2025 (FOR-2024-12-13-3203), 3 800 000 and 43 000 000 for 2026
+ * (FOR-2025-12-18-2747), 3 980 000 and 43 000 000 for 2027 (FOR-2026-12-14-2922).
+ */
+export const SPOUSE_THRESHOLD_FACTOR = 2;
 
 /** A year's wealth-tax figures: the newest year at or before it (default: the active year). */
 export function wealthTaxParams(year: number = taxYearNow()): WealthTaxParams {
@@ -480,6 +543,28 @@ export interface WealthTaxComponents {
   otherAssets: number;
   /** Total debt (mortgage + non-mortgage), before gjeldsreduksjon. */
   debt: number;
+  /** Set when the user is taxed together with a spouse. `netWealth` is the
+   *  spouse's own net wealth for tax (may be negative); null = not known, then
+   *  taken as equal to the user's, which gives the same tax as a single person's. */
+  spouse?: SpouseWealth;
+}
+
+export interface SpouseWealth {
+  netWealth: number | null;
+}
+
+/** The joint assessment behind a married user's figure. */
+export interface CoupleWealthTax {
+  /** The user's own net wealth with its sign: `WealthTaxBreakdown.netWealth` before the floor at 0. */
+  ownNetWealth: number;
+  /** The spouse's net wealth used: as entered, or the user's own when `assumed`. */
+  spouseNetWealth: number;
+  /** True when the spouse's net wealth is not known. */
+  assumed: boolean;
+  /** Joint net wealth, floored at 0. */
+  netWealth: number;
+  /** The couple's tax; the user's part is `WealthTaxBreakdown.tax`. */
+  tax: number;
 }
 
 export interface WealthTaxBreakdown {
@@ -487,23 +572,27 @@ export interface WealthTaxBreakdown {
   valuedAssets: number;
   /** Valued assets − debt after gjeldsreduksjon, floored at 0. */
   netWealth: number;
+  /** The deduction used: one person's, or the couple's when `couple` is set. */
   bunnfradrag: number;
-  /** Net wealth above the bunnfradrag (the taxed slice). */
+  /** Net wealth above the bunnfradrag (the taxed slice): the couple's joint one when `couple` is set. */
   taxableBase: number;
-  /** Annual formuesskatt. */
+  /** Annual formuesskatt: the user's part of it when `couple` is set. */
   tax: number;
   /** tax ÷ net wealth, as a percent (0 when there's no net wealth). */
   effectiveRatePct: number;
+  /** Only for a user taxed together with a spouse. */
+  couple?: CoupleWealthTax;
 }
 
-function valuePrimaryHome(marketValue: number, P: WealthTaxParams): number {
+/** The wealth-tax value of a primary home (skatteloven § 4-10 second paragraph). */
+export function valuePrimaryHome(marketValue: number, P: WealthTaxParams = wealthTaxParams()): number {
   const v = Math.max(0, marketValue);
   if (v <= P.primaryHomeHighThreshold) return v * P.primaryHomeRate;
   return P.primaryHomeHighThreshold * P.primaryHomeRate + (v - P.primaryHomeHighThreshold) * P.primaryHomeHighRate;
 }
 
 /**
- * Annual Norwegian wealth tax (formuesskatt) on a household's net wealth. See the
+ * Annual Norwegian wealth tax (formuesskatt) on the user's net wealth. See the
  * section header for the valuation rules and simplifications.
  */
 export function calcWealthTax(c: WealthTaxComponents, year: number = taxYearNow()): WealthTaxBreakdown {
@@ -519,17 +608,39 @@ export function calcWealthTax(c: WealthTaxComponents, year: number = taxYearNow(
   const deductibleDebt = grossAssets > 0
     ? debt * (1 - (1 - P.sharesRate) * (shares / grossAssets))
     : debt;
-  const netWealth = Math.max(0, valuedAssets - deductibleDebt);
-  const taxableBase = Math.max(0, netWealth - P.bunnfradrag);
-  // Each bracket taxes the slice of net wealth between its `from` and the next
-  // bracket's `from`; the first bracket starts at the bunnfradrag.
+  const ownNet = valuedAssets - deductibleDebt;
+  const netWealth = Math.max(0, ownNet);
+  if (!c.spouse) {
+    const tax = wealthTaxOf(netWealth, P, 1);
+    return {
+      valuedAssets, netWealth, bunnfradrag: P.bunnfradrag, taxableBase: Math.max(0, netWealth - P.bunnfradrag), tax,
+      effectiveRatePct: netWealth > 0 ? (tax / netWealth) * 100 : 0,
+    };
+  }
+  const assumed = c.spouse.netWealth === null || !Number.isFinite(c.spouse.netWealth);
+  const spouseNetWealth = assumed ? ownNet : c.spouse.netWealth as number;
+  const joint = Math.max(0, ownNet + spouseNetWealth);
+  const coupleTax = wealthTaxOf(joint, P, SPOUSE_THRESHOLD_FACTOR);
+  const positive = netWealth + Math.max(0, spouseNetWealth);
+  const tax = positive > 0 ? coupleTax * (netWealth / positive) : 0;
+  const bunnfradrag = P.bunnfradrag * SPOUSE_THRESHOLD_FACTOR;
+  return {
+    valuedAssets, netWealth, bunnfradrag, taxableBase: Math.max(0, joint - bunnfradrag), tax,
+    effectiveRatePct: netWealth > 0 ? (tax / netWealth) * 100 : 0,
+    couple: { ownNetWealth: ownNet, spouseNetWealth, assumed, netWealth: joint, tax: coupleTax },
+  };
+}
+
+/** The tax on `netWealth`. Each bracket taxes the slice between its `from` and
+ *  the next bracket's `from` (both times `factor`); the first bracket starts at
+ *  the bunnfradrag. */
+function wealthTaxOf(netWealth: number, P: WealthTaxParams, factor: number): number {
   let tax = 0;
   for (let i = 0; i < P.brackets.length; i++) {
-    const from = P.brackets[i].from;
+    const from = P.brackets[i].from * factor;
     if (netWealth <= from) break;
-    const to = P.brackets[i + 1]?.from ?? Infinity;
+    const to = (P.brackets[i + 1]?.from ?? Infinity) * factor;
     tax += (Math.min(netWealth, to) - from) * P.brackets[i].rate;
   }
-  const effectiveRatePct = netWealth > 0 ? (tax / netWealth) * 100 : 0;
-  return { valuedAssets, netWealth, bunnfradrag: P.bunnfradrag, taxableBase, tax, effectiveRatePct };
+  return tax;
 }

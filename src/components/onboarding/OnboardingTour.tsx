@@ -154,7 +154,7 @@ function OnboardingHub() {
   const onBack = () => { if (isFirst) { setStarted(false); } else { setIndex(i => i - 1); } };
   // Finishing clears the resume marker so a later replay starts fresh; leaving
   // early (X / Escape) keeps it so re-opening resumes mid-setup.
-  const advance = () => { if (isLast) { resumeIndex = 0; completeOnboarding(); } else { setIndex(i => i + 1); } };
+  const advance = () => { if (isLast) { resumeIndex = 0; completeOnboarding(); void navigate('/'); } else { setIndex(i => i + 1); } };
   const onNext = () => { if (canProceed) advance(); };
 
   const topicCopy = t.onboarding.topics;
@@ -486,7 +486,7 @@ function ShareElsewhereNote({ text }: { text: string }) {
  *  its initial SalaryEntry together so the income step can derive net pay; the
  *  Next button stays disabled (see OnboardingHub.canProceed) until one exists. */
 function JobSalaryAdder() {
-  const { t, lang, jobs, salaries, addJob, addSalary, removeJob, currentMonth, formatCurrency } = useFinance();
+  const { t, lang, jobs, salaries, addJob, addSalary, removeJob, currentMonth, formatCurrencyShort: formatCurrency } = useFinance();
   const o = t.onboarding;
   const uid = useId();
   const monthKey = format(currentMonth, 'yyyy-MM');
@@ -581,7 +581,7 @@ function JobSalaryAdder() {
  *  investment. Rounded to whole percent (matching display everywhere), which also
  *  normalises any stored fractional value on mount. */
 function SavingsTargetControl() {
-  const { t, lang, savingsTargetPercent, setSavingsTargetPercent, effectiveIncome, fixedExpenses, formatCurrency } = useFinance();
+  const { t, lang, savingsTargetPercent, setSavingsTargetPercent, effectiveIncome, fixedExpenses, formatCurrencyShort: formatCurrency } = useFinance();
   const o = t.onboarding;
   const uid = useId();
   const totalFixed = fixedExpenses.reduce((sum, e) => sum + e.amount, 0);

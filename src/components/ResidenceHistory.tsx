@@ -2,11 +2,12 @@ import { useState, createElement } from 'react';
 import { Link } from 'react-router';
 import { format, parse } from 'date-fns';
 import { Home, Plus, Edit2, Trash2, Clock, Building2, Building, Warehouse, TreePine, MapPin, type LucideIcon } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, type Residence, type PropertyType, type DwellingType, type Language } from '../context/FinanceContext';
 import EditModal, { type ModalField } from './EditModal';
 import { parseLocaleNumber } from '../lib/validators';
 import { normalizeMonthOrDay } from '../lib/dateInput';
-import { currentResidence, residenceMetrics, sortResidences } from '../lib/property';
+import { currentResidence, isOpenResidence, residenceMetrics, sortResidences } from '../lib/property';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { dateFnsLocale } from '../i18n/locale';
@@ -17,7 +18,8 @@ const num = (s: string, lang: Language): number | undefined => {
 };
 
 /** Format a 'YYYY-MM' or 'YYYY-MM-DD' key for display, showing the day when set. */
-function useDateFormatter() {
+// eslint-disable-next-line react-refresh/only-export-components
+export function useDateFormatter() {
   const { lang } = useFinance();
   const locale = dateFnsLocale(lang);
   return (key?: string | null): string => {
@@ -157,12 +159,13 @@ interface PropertyCardProps {
 
 /** The current home: purchase details + derived appreciation vs live value. */
 export function PropertyCard({ currentValue, readOnly }: PropertyCardProps) {
-  const { t, residences, formatCurrency } = useFinance();
+  const { t, residences, formatCurrencyShort: formatCurrency } = useFinance();
   const lp = t.loanPage;
   const fmtDate = useDateFormatter();
   const { label: typeLabel } = useTypeOptions();
   const { label: dwellingLabel } = useDwellingOptions();
   const { openEditor, modalEl } = useResidenceEditor();
+  const { fmtSignedPct } = usePct();
 
   const current = currentResidence(residences);
   const metrics = residenceMetrics(current, currentValue);
@@ -173,7 +176,7 @@ export function PropertyCard({ currentValue, readOnly }: PropertyCardProps) {
       <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
         <div className="flex items-center gap-2">
           <DwellingIcon type={current?.dwellingType} size={14} className="text-[var(--text-2)]" />
-          <SectionLabel>{lp.propertyTitle}</SectionLabel>
+          <SectionLabel as="h2">{lp.propertyTitle}</SectionLabel>
         </div>
         {!readOnly && (
           <div className="flex items-center gap-3 shrink-0">
@@ -203,16 +206,18 @@ export function PropertyCard({ currentValue, readOnly }: PropertyCardProps) {
             <PropRow label={lp.propertyJointDebt} value={formatCurrency(current.jointDebtShare)} />
           )}
           {current.moveInDate && <PropRow label={lp.propertyMoveIn} value={fmtDate(current.moveInDate)} />}
+          {/* No open home left: say so, as the history does, rather than pass the sold one off as current. */}
+          {!isOpenResidence(current) && <PropRow label={lp.propertyMovedOut} value={fmtDate(current.moveOutDate)} />}
           <PropRow label={lp.propertyCurrentValue} value={formatCurrency(Math.round(currentValue))} highlight />
           {metrics.gainKr != null && (
             <PropRow
               label={lp.propertyGain}
-              value={`${metrics.gainKr >= 0 ? '+' : ''}${formatCurrency(Math.round(metrics.gainKr))}${metrics.gainPct != null ? ` (${metrics.gainPct >= 0 ? '+' : ''}${metrics.gainPct.toFixed(1)}%)` : ''}`}
+              value={`${metrics.gainKr >= 0 ? '+' : ''}${formatCurrency(Math.round(metrics.gainKr))}${metrics.gainPct != null ? ` (${fmtSignedPct(metrics.gainPct, 1)})` : ''}`}
               color={gainColor}
             />
           )}
           {metrics.annualizedPct != null && (
-            <PropRow label={lp.propertyAnnualized} value={`${metrics.annualizedPct >= 0 ? '+' : ''}${metrics.annualizedPct.toFixed(1)}%`} color={gainColor} />
+            <PropRow label={lp.propertyAnnualized} value={fmtSignedPct(metrics.annualizedPct, 1)} color={gainColor} />
           )}
           {metrics.yearsOwned != null && (
             <PropRow label={lp.propertyYearsOwned} value={`${metrics.yearsOwned.toFixed(1)} ${lp.yearsShort}`} />
@@ -239,18 +244,20 @@ interface ResidenceTimelineProps {
 
 /** Full-width history of homes lived in — the "where you lived" timeline. */
 export function ResidenceTimeline({ readOnly }: ResidenceTimelineProps) {
-  const { t, residences, removeResidence, formatCurrency } = useFinance();
+  const { t, residences, removeResidence, formatCurrencyShort: formatCurrency } = useFinance();
   const lp = t.loanPage;
   const fmtDate = useDateFormatter();
   const { openEditor, modalEl } = useResidenceEditor();
   const sorted = sortResidences(residences);
+  // One current home, the same as the property card's; other open homes show no badge.
+  const currentId = currentResidence(residences)?.id;
 
   return (
     <Card padding="none" className="p-5 md:p-7 space-y-4">
       <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
         <div className="flex items-center gap-2">
           <Clock size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{lp.propertyHistoryTitle}</SectionLabel>
+          <SectionLabel as="h2">{lp.propertyHistoryTitle}</SectionLabel>
         </div>
         {!readOnly && (
           <button onClick={() => openEditor()} className="flex items-center gap-1 text-[var(--text-2)] hover:text-[var(--positive)] transition-colors shrink-0">
@@ -266,8 +273,9 @@ export function ResidenceTimeline({ readOnly }: ResidenceTimelineProps) {
         <div className="relative pl-6">
           <div className="absolute left-[7px] top-2 bottom-2 w-px" style={{ background: 'var(--border)' }} />
           {sorted.map((r) => {
-            const isCurrent = r.moveOutDate == null || r.moveOutDate === '';
-            const period = `${fmtDate(r.moveInDate) || '—'} → ${isCurrent ? lp.propertyPeriodNow : fmtDate(r.moveOutDate)}`;
+            const isOpen = isOpenResidence(r);
+            const isCurrent = isOpen && r.id === currentId;
+            const period = `${fmtDate(r.moveInDate) || '—'} → ${isOpen ? lp.propertyPeriodNow : fmtDate(r.moveOutDate)}`;
             const gain = r.salePrice != null && r.purchasePrice != null ? r.salePrice - r.purchasePrice : null;
             const size = [
               r.rooms != null && r.rooms > 0 ? `${r.rooms} ${lp.propertyRoomsUnit}` : null,

@@ -1,0 +1,13 @@
+{
+  "id": "upsert_company_group-commission-support",
+  "tool": "upsert_company_group",
+  "args": {
+    "id": "cg3",
+    "payType": "commission",
+    "commissionPct": 47
+  },
+  "isError": true,
+  "result": "Error: only a delivery group can be on commission: a support group has fixed pay",
+  "saved": {},
+  "savedOutside": {}
+}

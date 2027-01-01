@@ -76,7 +76,7 @@ export function CompanyDividends({ state, setState, nameOf, inPlan }: {
   return (
     <div className="space-y-6 md:space-y-7">
       <Card padding="md">
-        <SectionLabel icon={<Coins />} className="mb-2">{d.planned}</SectionLabel>
+        <SectionLabel as="h2" icon={<Coins />} className="mb-2">{d.planned}</SectionLabel>
         <p className="text-[13px] mb-4 max-w-3xl" style={{ color: 'var(--text-2)' }}>{inPlan ? d.plannedHintPlan : d.plannedHint}</p>
         {payers.length === 0 ? (
           <p className="text-[14px] py-4" style={{ color: 'var(--text-2)' }}>{d.none}</p>
@@ -155,7 +155,7 @@ export function CompanyDividends({ state, setState, nameOf, inPlan }: {
       </div>
 
       <Card padding="md">
-        <SectionLabel icon={<Workflow />} className="mb-3">{`${d.flow} ${year}`}</SectionLabel>
+        <SectionLabel as="h2" icon={<Workflow />} className="mb-3">{`${d.flow} ${year}`}</SectionLabel>
         {plan.steps.length === 0 ? (
           <p className="text-[14px] py-2" style={{ color: 'var(--text-2)' }}>{d.flowEmpty.replace('{year}', String(year))}</p>
         ) : (
@@ -186,7 +186,7 @@ export function CompanyDividends({ state, setState, nameOf, inPlan }: {
 
       {plan.holding && (
         <Card padding="md">
-          <SectionLabel icon={<GitCompareArrows />} className="mb-2">{d.compare}</SectionLabel>
+          <SectionLabel as="h2" icon={<GitCompareArrows />} className="mb-2">{d.compare}</SectionLabel>
           <Row label={d.compareReceived} value={kr(plan.holding.received)} />
           <Row label={d.compareWith} value={kr(plan.holding.taxWith)} />
           <Row label={d.compareWithout} value={kr(plan.holding.taxWithout)} />

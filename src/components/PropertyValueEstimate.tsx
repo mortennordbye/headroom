@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { ArrowRight, LineChart } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, type Residence } from '../context/FinanceContext';
 import { Sparkline, DeltaChip } from './ui';
 import { Card } from './ui/Card';
@@ -26,7 +27,8 @@ interface Props {
  * the dwelling type, a rough kommune-average ballpark labelled as such.
  */
 export function PropertyValueEstimate({ residence, currentValue, onOpenMarket }: Props) {
-  const { t, formatCurrency, kvmpris, kvmprisStale, loadKvmpris, refreshKvmpris, demoMode } = useFinance();
+  const { t, formatCurrencyShort: formatCurrency, kvmpris, kvmprisStale, loadKvmpris, refreshKvmpris, demoMode } = useFinance();
+  const { fmtSignedPct } = usePct();
   const lp = t.loanPage;
 
   const postnr = residence?.postalCode;
@@ -53,7 +55,7 @@ export function PropertyValueEstimate({ residence, currentValue, onOpenMarket }:
   const header = (
     <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
       <LineChart size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-      <SectionLabel>{lp.estValueTitle}</SectionLabel>
+      <SectionLabel as="h2">{lp.estValueTitle}</SectionLabel>
     </div>
   );
 
@@ -91,7 +93,7 @@ export function PropertyValueEstimate({ residence, currentValue, onOpenMarket }:
         <p className="text-[13px] text-[var(--text-2)]">{lp.estValueNoData}</p>
       ) : (
         <>
-          <div className="flex items-end justify-between gap-3">
+          <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <div className="text-[26px] font-mono font-semibold text-[var(--text-1)] leading-none">
                 {formatCurrency(estimate)}
@@ -111,7 +113,7 @@ export function PropertyValueEstimate({ residence, currentValue, onOpenMarket }:
             {delta != null && (
               <DeltaChip tone={delta >= 0 ? 'positive' : 'negative'} showArrow>
                 {`${delta >= 0 ? '+' : ''}${formatCurrency(delta)}${
-                  deltaPct != null ? ` (${deltaPct >= 0 ? '+' : ''}${deltaPct.toFixed(1)}%)` : ''
+                  deltaPct != null ? ` (${fmtSignedPct(deltaPct, 1)})` : ''
                 }`}
               </DeltaChip>
             )}

@@ -6,24 +6,35 @@
 
 import type { ExportPayload } from '../../src/context/FinanceContext';
 import { applyMutation, RevConflictError } from '../client';
-import { assertSettingsSettled } from '../monthlyWork';
+import { assertSettingsSettled, assertWaitingLoansKept } from '../monthlyWork';
 import { osloMonthKey } from '../../src/lib/date';
 import { jsonResult, errorResult, type FieldChange } from '../util';
 
-export async function run(build: (blob: ExportPayload) => FieldChange[]) {
+/** Run the builder, and refuse what it made when it changes a loan whose catch-up question waits. */
+function guarded<R>(blob: ExportPayload, build: (blob: ExportPayload) => R): R {
+  const before = structuredClone(blob);
+  const out = build(blob);
+  assertWaitingLoansKept(before, blob, osloMonthKey());
+  return out;
+}
+
+/** `warn` reads the data after the write and the changes: something the user must still do, or should know. */
+export async function run(build: (blob: ExportPayload) => FieldChange[], warn?: (blob: ExportPayload, changes: FieldChange[]) => string | undefined) {
   try {
     let changes: FieldChange[] = [];
+    let warning: string | undefined;
     const { rev, unchanged } = await applyMutation(
       (blob) => {
-        changes = build(blob);
+        changes = guarded(blob, build);
+        warning = warn?.(blob, changes);
         return blob;
       },
       // The changed fields without row ids (debts[<uuid>].balance → debts.balance):
       // the history label is for people scanning the list, and ids are noise there.
       () => [...new Set(changes.map((c) => c.field.replace(/\[[^\]]*\]/g, '')))].join(', '),
     );
-    if (unchanged) return jsonResult({ ok: true, rev, unchanged: true, note: 'already set; nothing was saved' });
-    return jsonResult({ ok: true, rev, changed: changes, undo: `undo action undo with rev ${rev}` });
+    if (unchanged) return jsonResult({ ok: true, rev, unchanged: true, note: 'already set; nothing was saved', ...(warning ? { warning } : {}) });
+    return jsonResult({ ok: true, rev, changed: changes, ...(warning ? { warning } : {}), undo: `undo action undo with rev ${rev}` });
   } catch (e) {
     if (e instanceof RevConflictError) {
       return errorResult('the data changed on the server during the write; nothing was saved, try again');
@@ -37,15 +48,19 @@ export async function run(build: (blob: ExportPayload) => FieldChange[]) {
  * plan button). One rev-checked write, so undo action undo reverts all of it. The
  * result lists the changed top-level fields and the builder's own report
  * instead of every before/after value (a categorized month of bank rows would
- * be thousands of lines).
+ * be thousands of lines). `postsLoans`: the monthly work and the answers to its
+ * questions, which may change a loan whose question waits.
  */
-export async function runReport<R extends object>(build: (blob: ExportPayload) => { changes: FieldChange[]; report: R }) {
+export async function runReport<R extends object>(
+  build: (blob: ExportPayload) => { changes: FieldChange[]; report: R },
+  { postsLoans = false }: { postsLoans?: boolean } = {},
+) {
   try {
     let out: { changes: FieldChange[]; report: R } = { changes: [], report: {} as R };
     const fields = () => [...new Set(out.changes.map((c) => c.field.replace(/\[[^\]]*\]/g, '').split('.')[0]))];
     const { rev, unchanged } = await applyMutation(
       (blob) => {
-        out = build(blob);
+        out = postsLoans ? build(blob) : guarded(blob, build);
         return blob;
       },
       () => fields().join(', '),

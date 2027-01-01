@@ -1,0 +1,101 @@
+{
+  "id": "edit_assets-restore-tax-rates",
+  "tool": "edit_assets",
+  "args": {
+    "action": "update_balances",
+    "balances": {
+      "restoreTaxRateDefaults": true
+    }
+  },
+  "setup": {
+    "note": "a tax rate the user set"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "assets.taxRate",
+        "before": 22,
+        "after": 37.84
+      },
+      {
+        "field": "assets.cryptoTaxRate",
+        "before": 37.84,
+        "after": 22
+      },
+      {
+        "field": "touched.assets.taxRate",
+        "before": "2026-11",
+        "after": null
+      }
+    ],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "assets": {
+      "before": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 22,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      },
+      "after": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 22,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      }
+    },
+    "touched": {
+      "before": {
+        "assets.taxRate": "2026-11"
+      },
+      "after": {}
+    }
+  },
+  "savedOutside": {}
+}

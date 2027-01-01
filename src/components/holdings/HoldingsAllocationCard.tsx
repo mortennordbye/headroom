@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { PieChart } from 'lucide-react';
+import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { Card } from '../ui/Card';
 import { SectionLabel } from '../ui/SectionLabel';
@@ -15,6 +16,7 @@ interface Row { key: string; label: string; value: number; share: number; color:
 /** The split of the imported portfolio by type, account or position. Hidden until a portfolio import. */
 export default function HoldingsAllocationCard() {
   const { t, holdings, formatCurrencyShort } = useFinance();
+  const { fmtPct } = usePct();
   const a = t.holdings.allocation;
   const [by, setBy] = useState<By>('type');
 
@@ -44,11 +46,11 @@ export default function HoldingsAllocationCard() {
   const notes = useMemo(() => {
     const top = largestStock(items.map(i => i.holding));
     const out: string[] = [];
-    if (top) out.push(a.largestStock.replace('{name}', top.name).replace('{pct}', `${Math.round(top.share * 100)} %`));
+    if (top) out.push(a.largestStock.replace('{name}', top.name).replace('{pct}', fmtPct(top.share * 100, 0)));
     const currencies = [...new Set(items.map(i => i.holding.currency).filter((c): c is string => !!c))];
     if (currencies.length > 0) out.push(a.currencies.replace('{list}', currencies.join(', ')));
     return out.join(' ');
-  }, [items, a]);
+  }, [items, a, fmtPct]);
 
   if (rows.length === 0) return null;
 
@@ -57,7 +59,7 @@ export default function HoldingsAllocationCard() {
       <div className="flex items-center justify-between gap-2 pb-4 border-b border-[var(--border)] flex-wrap">
         <div className="flex items-center gap-2">
           <PieChart size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{a.title}</SectionLabel>
+          <SectionLabel as="h2">{a.title}</SectionLabel>
         </div>
         <SegmentedControl
           items={[{ value: 'type', label: a.byType }, { value: 'account', label: a.byAccount }, { value: 'position', label: a.byPosition }]}
@@ -75,7 +77,7 @@ export default function HoldingsAllocationCard() {
             {r.kind ? <HoldingIcon kind={r.kind} size="sm" /> : <span aria-hidden className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: r.color }} />}
             <span className="flex-1 min-w-0 text-[var(--text-1)] [overflow-wrap:anywhere]">{r.label}</span>
             <span className="font-mono text-[var(--text-1)] whitespace-nowrap">{formatCurrencyShort(r.value)}</span>
-            <span className="font-mono w-12 text-right" style={{ color: 'var(--text-2)' }}>{Math.round(r.share * 100)} %</span>
+            <span className="font-mono w-12 text-right" style={{ color: 'var(--text-2)' }}>{fmtPct(r.share * 100, 0)}</span>
           </li>
         ))}
       </ul>

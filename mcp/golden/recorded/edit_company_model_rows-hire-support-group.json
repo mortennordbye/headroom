@@ -1,0 +1,17 @@
+{
+  "id": "edit_company_model_rows-hire-support-group",
+  "tool": "edit_company_model_rows",
+  "args": {
+    "action": "set_new_hire",
+    "company_hire": {
+      "active": true,
+      "groupId": "cg3",
+      "count": 2,
+      "fromMonth": 3
+    }
+  },
+  "isError": true,
+  "result": "Error: no delivery group with id \"cg3\": send a groupId from get_company_model model.groups",
+  "saved": {},
+  "savedOutside": {}
+}

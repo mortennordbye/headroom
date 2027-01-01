@@ -17,6 +17,7 @@ import { NumberRow } from './ui/NumberRow';
 import { Button } from './ui/Button';
 import { useBlockNav } from './companyBlockNav';
 import { useCompanyFormat } from './companyFormat';
+import { CompanyScenarioStrip } from './CompanyScenarioStrip';
 
 /** Fill `{key}` slots in a translated string with React nodes. */
 function fill(template: string, values: Record<string, ReactNode>): ReactNode[] {
@@ -34,8 +35,8 @@ const BAR_COLOR: Record<YouBreakdownPart['kind'], string> = {
   bench: 'var(--rust)',
   support: 'var(--slate)',
   leave: 'var(--brass-dim)',
-  office: 'var(--text-3)',
-  other: 'var(--text-3)',
+  office: 'var(--chart-6)',
+  other: 'var(--chart-6)',
   kept: 'var(--forest-light)',
 };
 
@@ -142,7 +143,7 @@ export function CompanyMeCard({
   const mktShown = mkt != null ? round10k(mkt) : null;
   const marketStacked = mkt != null && ceiling != null && Math.abs(x(mkt) - x(ceiling)) < 22;
   const markers: AxisMarker[] = [
-    ...(ceiling != null ? [{ key: 'ceiling', value: ceiling, label: `${c.axisCeiling} ${k(ceilingShown!)}`, color: 'var(--rust)', above: true }] : []),
+    ...(ceiling != null ? [{ key: 'ceiling', value: ceiling, label: `${c.axisCeiling} ${k(ceilingShown!)}`, color: 'var(--negative)', above: true }] : []),
     ...(fair != null ? [{ key: 'fair', value: fair, label: `${c.axisFair} ${k(fairShown!)}`, color: 'var(--forest-light)', above: false }] : []),
     ...(mkt != null ? [{
       key: 'market', value: mkt, label: `${c.axisMarket} ${k(mktShown!)}`, color: 'var(--text-2)', above: true, dashed: true,
@@ -171,7 +172,8 @@ export function CompanyMeCard({
 
   return (
     <Card padding="lg" id={COMPANY_TOP_ANCHOR} className="scroll-mt-28">
-      <SectionLabel className="mb-5">{c.indexTop}</SectionLabel>
+      <SectionLabel as="h2" className="mb-5">{c.indexTop}</SectionLabel>
+      <CompanyScenarioStrip model={model} year={ctx.year} />
       {/* Two headline numbers, with their ranges when the setup has guesses. */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="min-w-0">
@@ -311,7 +313,7 @@ export function CompanyMeCard({
           <div
             data-testid="market-band"
             className="absolute top-[47px] h-[4px] rounded-full"
-            style={{ left: `${x(mktBand.low)}%`, width: `${x(mktBand.high) - x(mktBand.low)}%`, background: 'var(--text-3)', opacity: 0.6 }}
+            style={{ left: `${x(mktBand.low)}%`, width: `${x(mktBand.high) - x(mktBand.low)}%`, background: 'var(--chart-6)', opacity: 0.6 }}
           />
         )}
         {ticks.map((v, i) => (
@@ -373,7 +375,7 @@ export function CompanyMeCard({
                 className="text-[10px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap"
                 style={y.targetIsCompany
                   ? { background: 'var(--positive-bg)', color: 'var(--positive)' }
-                  : { background: 'var(--surface-5)', color: 'var(--text-3)' }}
+                  : { background: 'var(--surface-5)', color: 'var(--text-2)' }}
               >
                 {y.targetIsCompany ? c.targetCompany : c.targetOwn}
               </span>

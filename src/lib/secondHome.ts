@@ -12,14 +12,21 @@
  *   • total debt ≤ 5× gross income, LTV/equity handled by the shared borrowing
  *     helpers; the scenario carries its own `equityShare` (bank practice ~25% for
  *     a secondary home — the regulation floor of 10% is not the binding number).
- *   • long-term secondary rental taxed as capital income (22%) on NET (rent minus
- *     deductible costs minus loan interest — interest counted here, once).
- *   • formuesskatt: secondary valued at 100% of market value (vs 25% primary).
- *   • capital gains: 22% on (sale − purchase − improvements − sale costs), no
- *     botid exemption for a pure rental secondary home.
+ *   • rent: `calcRentTax` (skatteloven §§ 5-1, 6-1 and 7-2). Loan interest is
+ *     deductible whether or not the rent is taxed (§ 6-40), and is counted there
+ *     once. A loss lowers the tax on other income (`taxOnNet`).
+ *   • formuesskatt: `calcWealthTaxChange` on the household's own balances, or a
+ *     marginal rate the user gives (§ 4-10).
+ *   • sale: 22% on (sale − purchase − improvements − sale costs), unless the owner
+ *     has lived there long enough (`calcSaleExemption`, §§ 9-3 and 9-4).
+ *
+ * "Skatte-ABC" below is Skatteetaten's handbook, edition 2025/2026.
  */
-import { calcAmortizationSchedule, calcDebtToIncome, MAX_DEBT_TO_INCOME, STRESS_TEST_ADD_PCT } from './calculations';
-import { rentefradragRatePct, wealthTaxParams } from './norwegianTax';
+import { calcAmortizationSchedule, calcDebtToIncome, MAX_DEBT_TO_INCOME, STRESS_TEST_ADD_PCT, type LoanType } from './calculations';
+import {
+  calcNorwegianTax, calcWealthTax, lettingTaxParams, rentefradragRatePct, valuePrimaryHome, wealthTaxParams,
+  type WealthTaxComponents,
+} from './norwegianTax';
 import { lendingDebtTotal } from './debt';
 import type { Debt } from '../context/FinanceContext';
 
@@ -40,6 +47,19 @@ export const DEFAULT_RENTAL_BANK_FACTOR = 0.85;
 
 export type SecondHomeStrategy = 'rent' | 'brrr';
 
+/** How the owner uses the home: only lets it, lives there (the permanent home, not
+ *  a commuter home: Skatte-ABC B-17-4.2), or uses it as a holiday home. */
+export type HomeUse = 'let' | 'own' | 'holiday';
+/** Each tenancy: 30 days or more, or shorter (§ 7-2). */
+export type LetTerm = 'long' | 'short';
+/** What an owner who lives there lets: a part, or all of it while they are away. */
+export type LetScope = 'part' | 'whole';
+
+/** The values each own-use field takes; also in server/payload.js, which checks them on save. */
+export const HOME_USE_VALUES = { homeUse: ['let', 'own', 'holiday'], letTerm: ['long', 'short'], letScope: ['part', 'whole'] } as const;
+/** The highest value of each own-use number; the lowest is 0. Also in server/payload.js. */
+export const HOME_USE_MAX = { ownSharePct: 100, letMonths: 12, livedMonths: 24, holidayYears: 8 } as const;
+
 export interface SecondHomeScenario {
   id: string;
   name: string;
@@ -53,11 +73,19 @@ export interface SecondHomeScenario {
   equityShare: number; // 0..1 share of price covered by equity
   mortgageRatePct: number;
   termYears: number;
+  /** Absent = annuity. */
+  loanType?: LoanType;
   // Rental
   monthlyRent: number;
   vacancyPct: number;
   monthlyOperatingCosts: number;
   deductibleCostsAnnual: number; // tax-deductible portion of running costs
+  // The owner's own use. All optional; absent = a home that is only let.
+  homeUse?: HomeUse;
+  letTerm?: LetTerm; // homeUse own; absent = long
+  letScope?: LetScope; // homeUse own; absent = part
+  ownSharePct?: number; // homeUse own, letScope part: the owner's part by rental value; absent = 50
+  letMonths?: number; // homeUse own or holiday: months let a year, 0-12; absent = `letMonthsOf`
   // BRRR
   renovationCost: number;
   afterRepairValue: number;
@@ -71,8 +99,12 @@ export interface SecondHomeScenario {
   annualAppreciationPct: number;
   saleAgentFeePct: number;
   documentedImprovements: number;
+  livedMonths?: number; // months lived there in the last 24 before the sale; absent = `livedMonthsOf`
+  holidayYears?: number; // homeUse holiday: years used in the last 8 before the sale; absent = 8
   // Tax context
   marginalWealthTaxPct: number;
+  /** true = wealth tax from the household's balances; absent = `marginalWealthTaxPct`. */
+  wealthTaxFromBalances?: boolean;
   // Portfolio: when true this property is treated as owned/committed, so its loan
   // stacks into the cumulative-debt / borrowing-headroom picture for the next buy.
   committed?: boolean;
@@ -101,6 +133,7 @@ export const DEFAULT_SECOND_HOME_SCENARIO: Omit<SecondHomeScenario, 'id' | 'name
   documentedImprovements: 0,
   // The formuesskatt rate just above the bunnfradrag (1.0 % for 2025 to 2027).
   marginalWealthTaxPct: wealthTaxParams().brackets[0].rate * 100,
+  wealthTaxFromBalances: true,
   committed: false,
 };
 
@@ -164,22 +197,94 @@ export function stressRate(mortgageRatePct: number): number {
   return Math.max(STRESS_TEST_MIN_PCT, mortgageRatePct + STRESS_TEST_ADD_PCT);
 }
 
-// ── Rental income tax (22% of net capital income) ───────────────────────────
+// ── Rental income tax ───────────────────────────────────────────────────────
+
+const within = (v: number | undefined, fallback: number, max: number): number =>
+  Math.min(max, Math.max(0, typeof v === 'number' && Number.isFinite(v) ? v : fallback));
+
+const letsAllOfOwn = (s: SecondHomeScenario): boolean => s.homeUse === 'own' && s.letScope === 'whole';
+
+/** Months a year the home is let. A home that is only let has its empty months in `vacancyPct`.
+ *  Not given: 2 where the owner uses the home between the lets, else 12. */
+export const letMonthsOf = (s: SecondHomeScenario): number => {
+  if (s.homeUse !== 'own' && s.homeUse !== 'holiday') return 12;
+  return within(s.letMonths, s.homeUse === 'holiday' || letsAllOfOwn(s) ? 2 : 12, 12);
+};
+
+/** The owner's own part of the home (0-100 %), by rental value. */
+export const ownSharePctOf = (s: SecondHomeScenario): number => within(s.ownSharePct, 50, 100);
 
 /**
- * Tax on long-term secondary-home rental. Taxed as capital income on the NET:
- * effective rent minus deductible running costs minus the loan interest
- * (rentefradrag). Interest is deducted here and nowhere else — it is not also a
- * wage-tax deduction. A negative net (a loss) yields 0 tax (no benefit modeled).
+ * True when all of the home is let all year. It is then not a home the owner uses
+ * that year, whatever they plan: "egen bolig" needs use in a part of the year
+ * (Skatte-ABC B-17-4.2.1), a holiday home normal holiday use (B-17-5.2).
  */
-export function calcRentalIncomeTax(
-  effectiveAnnualRent: number,
-  deductibleCostsAnnual: number,
-  annualInterest: number,
-  ratePct: number = capitalIncomeRatePct(),
-): number {
-  const net = effectiveAnnualRent - Math.max(0, deductibleCostsAnnual) - Math.max(0, annualInterest);
-  return Math.max(0, net) * (ratePct / 100);
+export const letAllYear = (s: SecondHomeScenario): boolean =>
+  letMonthsOf(s) >= 12 && (s.homeUse === 'holiday' || letsAllOfOwn(s));
+
+/** Why the rent is taxed or not:
+ *  - `net`: only let, any length of tenancy. Taxed after costs.
+ *  - `netAllYear`: the same, for a home the owner says they use but lets all year.
+ *  - `ownHalf`: the owner uses at least half. Tax-free.
+ *  - `ownUnderLimit` / `ownOverLimit`: all or most of the owner's home is let, for
+ *    up to / over the yearly limit. Tax-free / taxed from the first krone after costs.
+ *  - `flatFree` / `flatTaxed`: short lets of the owner's home, or a holiday home, up
+ *    to / over the free amount. */
+export type RentTaxRule = 'net' | 'netAllYear' | 'ownHalf' | 'ownUnderLimit' | 'ownOverLimit' | 'flatFree' | 'flatTaxed';
+
+export interface RentTax {
+  rule: RentTaxRule;
+  /** What counts as income before interest: the rent less costs (may be negative), or the taxable part of it. */
+  taxableRent: number;
+}
+
+/**
+ * The rent as taxable income, before interest.
+ *
+ * - Main rule, §§ 5-1 and 6-1: rent less costs. A home the owner does not live in is
+ *   never "egen bolig", so short lets of it follow this rule too.
+ * - § 7-2 first paragraph, tenancies of 30 days or more in the owner's home: tax-free
+ *   when the owner uses at least half by rental value (a), or when all or most of it is
+ *   let for no more than the limit in the year (b). Above the limit all rent is taxable,
+ *   not only the part above (Skatte-ABC B-17-4.5).
+ * - § 7-2 second paragraph, shorter tenancies in the owner's home and every let of the
+ *   owner's holiday home: 85 % of the rent above the free amount. Costs are in the
+ *   85 %, so none are deducted (B-17-4.3, B-17-5.4).
+ *
+ * Not covered: a building with three or more homes and letting run as a business
+ * (§ 7-2 third paragraph).
+ */
+export function calcRentTax(s: SecondHomeScenario, annualRent: number, year?: number): RentTax {
+  const rent = Math.max(0, annualRent);
+  const net = rent - Math.max(0, s.deductibleCostsAnnual);
+  const P = lettingTaxParams(year);
+  if (letAllYear(s)) return { rule: 'netAllYear', taxableRent: net };
+  if (s.homeUse === 'holiday' || (s.homeUse === 'own' && s.letTerm === 'short')) {
+    return rent > P.flatRateFree
+      ? { rule: 'flatTaxed', taxableRent: (rent - P.flatRateFree) * P.flatRateShare }
+      : { rule: 'flatFree', taxableRent: 0 };
+  }
+  if (s.homeUse !== 'own') return { rule: 'net', taxableRent: net };
+  if (s.letScope !== 'whole' && ownSharePctOf(s) >= 50) return { rule: 'ownHalf', taxableRent: 0 };
+  return rent > P.ownHomeLimit
+    ? { rule: 'ownOverLimit', taxableRent: net }
+    : { rule: 'ownUnderLimit', taxableRent: 0 };
+}
+
+/** The user's other income a loss can be deducted from: a yearly salary, and the interest they already deduct (their own mortgage). */
+export interface OwnIncome { gross: number; interest: number }
+
+/**
+ * Tax on a net amount of ordinary income (alminnelig inntekt). A loss gives a
+ * negative tax: it is deducted from other income (§§ 6-1, 6-40 and 9-4). With
+ * `own` the saving stops at the tax there is to save on it. The rest is not counted:
+ * the part above the income goes to a spouse (§ 6-3 third paragraph) or a later year
+ * (§ 14-6), the part inside the personal allowance is lost.
+ */
+export function taxOnNet(net: number, ratePct: number = capitalIncomeRatePct(), own?: OwnIncome): number {
+  const tax = net * (ratePct / 100);
+  if (net >= 0 || !own) return tax;
+  return Math.max(tax, 0 - calcNorwegianTax(own.gross, 0, undefined, own.interest).inntektsskatt);
 }
 
 // ── Rental cashflow (strategy A) ────────────────────────────────────────────
@@ -192,6 +297,10 @@ export interface RentalCashflow {
   annualDebtService: number; // interest + principal
   annualOperatingCosts: number;
   netOperatingIncome: number; // effective rent − operating (pre-financing)
+  rentTax: RentTax;
+  /** Taxable rent less the loan interest: what the tax below is on. Negative = a loss. */
+  taxableNet: number;
+  /** Negative = the tax the loss saves on other income. */
   rentalIncomeTax: number;
   preTaxAnnualCashflow: number; // NOI − debt service
   afterTaxAnnualCashflow: number;
@@ -204,18 +313,21 @@ export interface RentalCashflow {
  * Year-one rental cashflow at a given loan amount (the down-payment / financing
  * split is the caller's; BRRR passes the refinanced balance). Yields are guarded
  * to 0 when the denominator is non-positive, matching `calcDebtToIncome`.
+ * `own` limits what a loss can save (`taxOnNet`).
  */
-export function calcRentalCashflow(s: SecondHomeScenario, loanAmount: number): RentalCashflow {
+export function calcRentalCashflow(s: SecondHomeScenario, loanAmount: number, own?: OwnIncome): RentalCashflow {
   const loan = Math.max(0, loanAmount);
-  const grossAnnualRent = Math.max(0, s.monthlyRent) * 12;
+  const grossAnnualRent = Math.max(0, s.monthlyRent) * letMonthsOf(s);
   const effectiveRent = grossAnnualRent * (1 - Math.min(1, Math.max(0, s.vacancyPct) / 100));
-  const schedule = loan > 0 && s.termYears > 0 ? calcAmortizationSchedule(loan, s.mortgageRatePct, s.termYears) : [];
+  const schedule = loan > 0 && s.termYears > 0 ? calcAmortizationSchedule(loan, s.mortgageRatePct, s.termYears, 0, s.loanType) : [];
   const annualInterest = schedule[0]?.interestPaid ?? 0;
   const annualPrincipal = schedule[0]?.principalPaid ?? 0;
   const annualDebtService = annualInterest + annualPrincipal;
   const annualOperatingCosts = Math.max(0, s.monthlyOperatingCosts) * 12;
   const netOperatingIncome = effectiveRent - annualOperatingCosts;
-  const rentalIncomeTax = calcRentalIncomeTax(effectiveRent, s.deductibleCostsAnnual, annualInterest);
+  const rentTax = calcRentTax(s, effectiveRent);
+  const taxableNet = rentTax.taxableRent - Math.max(0, annualInterest);
+  const rentalIncomeTax = taxOnNet(taxableNet, capitalIncomeRatePct(), own);
   const preTaxAnnualCashflow = netOperatingIncome - annualDebtService;
   const afterTaxAnnualCashflow = preTaxAnnualCashflow - rentalIncomeTax;
   const totalPropertyCost =
@@ -229,6 +341,8 @@ export function calcRentalCashflow(s: SecondHomeScenario, loanAmount: number): R
     annualDebtService,
     annualOperatingCosts,
     netOperatingIncome,
+    rentTax,
+    taxableNet,
     rentalIncomeTax,
     preTaxAnnualCashflow,
     afterTaxAnnualCashflow,
@@ -245,11 +359,35 @@ export interface WealthTaxImpact {
   marginalWealthTax: number; // taxed only on positive added wealth
 }
 
+export type WealthValueRule = 'secondary' | 'primary' | 'holiday';
+
 /**
- * Marginal formuesskatt from adding this property. A secondary home is valued at
- * 100% of market value (a primary home is 25%), net of its mortgage debt. The
- * marginal rate is user-supplied (assumes the household is already above the
- * bunnfradrag, so every added krone is taxed).
+ * How the home is valued for wealth tax (§ 4-10): a home the owner does not live in as a
+ * secondary home, their permanent home as the primary one, a cabin as a holiday home. A
+ * cabin stays one when it is let all year: the kind of building decides, not the use
+ * (Skatte-ABC B-11-2.5). So a year-round home used for holidays is a secondary home; the
+ * app does not ask, and the page says so.
+ */
+export function wealthRuleOf(s: SecondHomeScenario): WealthValueRule {
+  if (s.homeUse === 'holiday') return 'holiday';
+  return s.homeUse === 'own' && !letAllYear(s) ? 'primary' : 'secondary';
+}
+
+/** The wealth-tax value: 100 % of market value, the primary-home value, or the most a holiday home can be valued at. */
+export function wealthValueOf(s: SecondHomeScenario, marketValue: number): number {
+  const value = Math.max(0, marketValue);
+  switch (wealthRuleOf(s)) {
+    case 'primary': return valuePrimaryHome(value);
+    case 'holiday': return value * wealthTaxParams().holidayHomeMaxRate;
+    default: return value;
+  }
+}
+
+/**
+ * Marginal formuesskatt from adding this property at its wealth-tax value
+ * (`wealthValueOf`), net of its mortgage debt. The marginal rate is user-supplied
+ * (assumes the household is already above the bunnfradrag, so every added krone is
+ * taxed).
  */
 export function calcWealthTaxImpact(
   marketValue: number,
@@ -263,13 +401,110 @@ export function calcWealthTaxImpact(
   };
 }
 
-// ── Capital gains on sale (22%) ─────────────────────────────────────────────
+/** Today's balances (`secondHomeHousehold`, wealthTax.ts): the user's own, and what a purchase
+ *  can be paid with and moves. */
+export interface Household extends WealthTaxComponents {
+  /** The part of `otherAssets` that is money in the bank. */
+  cash: number;
+  /** The part of `shares` that can be sold: not unlisted companies. */
+  funds: number;
+  /** All of today's home, and the spouse's part (0..1) of it. */
+  homeValue: number;
+  spouseHomeShare: number;
+}
+
+/**
+ * The change in the household's yearly wealth tax when the home is bought: `calcWealthTax`
+ * on today's balances and on the balances after the purchase. For
+ * spouses it is the couple's joint tax, so it does not matter who of them owns the home.
+ *
+ * - The user's own money (price, costs and renovation less the loan) leaves the bank first,
+ *   then the funds. What they do not have there counts as debt.
+ * - One household has one primary home (§ 4-10). When the owner moves in, today's home
+ *   becomes a secondary home at 100 %, also the part the spouse owns: it is in their net
+ *   wealth at the primary-home value, so the difference is added.
+ */
+export function calcWealthTaxChange(s: SecondHomeScenario, today: Household): number {
+  const { cash, funds, homeValue, spouseHomeShare, ...balances } = today;
+  const before = calcWealthTax(balances);
+  const { loan, marketValue } = scenarioBalances(s);
+  const outlay = Math.max(0, s.purchasePrice)
+    + calcPurchaseCosts(s.purchasePrice, s.dokumentavgiftPct, s.tinglysingsgebyr, s.otherPurchaseCosts).total
+    + (s.strategy === 'brrr' ? Math.max(0, s.renovationCost) : 0);
+  const ownMoney = outlay - loan; // negative when a refinancing pays out more than was put in
+  const fromCash = Math.min(Math.max(0, cash), ownMoney);
+  const fromFunds = Math.min(Math.max(0, funds), ownMoney - fromCash);
+  const movesIn = wealthRuleOf(s) === 'primary';
+  const spouseRise = movesIn ? (Math.max(0, homeValue) - valuePrimaryHome(homeValue)) * spouseHomeShare : 0;
+  const after = calcWealthTax({
+    ...balances,
+    ...(movesIn ? { primaryHomeValue: marketValue, primaryHomeShare: 1 } : {}),
+    shares: today.shares - fromFunds,
+    otherAssets: today.otherAssets - fromCash + (movesIn ? Math.max(0, today.primaryHomeValue) : wealthValueOf(s, marketValue)),
+    debt: today.debt + loan + (ownMoney - fromCash - fromFunds),
+    // An unknown spouse is taken as equal to the user before the purchase, not after it.
+    spouse: before.couple && { netWealth: before.couple.spouseNetWealth + spouseRise },
+  });
+  return (after.couple ?? after).tax - (before.couple ?? before).tax;
+}
+
+// ── Sale ────────────────────────────────────────────────────────────────────
+
+/** Months lived there in the last 24 before the sale; never more than the time owned. Not
+ *  given: all of it for the owner's home, less the months all of it is let. A short absence
+ *  does not stop the time (Skatte-ABC B-15-4.3.8), so the user can give more. */
+export const livedMonthsOf = (s: SecondHomeScenario): number => {
+  const owned = Math.min(24, Math.max(0, s.holdYears) * 12);
+  const lived = s.homeUse !== 'own' ? 0 : letsAllOfOwn(s) ? (owned * (12 - letMonthsOf(s))) / 12 : owned;
+  return Math.min(within(s.livedMonths, lived, 24), owned);
+};
+
+/** Years used as the owner's holiday home in the last 8 before the sale; never more than the time owned. */
+export const holidayYearsOf = (s: SecondHomeScenario): number =>
+  Math.min(within(s.holidayYears, letAllYear(s) ? 0 : 8, 8), Math.max(0, s.holdYears));
+
+/** Why a gain is taxed or not. `taxable` / `holidayTaxable`: the time rule is not met.
+ *  `lived` / `holidayUsed`: it is. `livedShare`: it is, for the owner's part of the home only. */
+export type SaleTaxRule = 'taxable' | 'lived' | 'livedShare' | 'holidayTaxable' | 'holidayUsed';
+
+export interface SaleExemption {
+  rule: SaleTaxRule;
+  /** The part (0..1) of a gain that is tax-free, and of a loss that is not deductible. */
+  exemptShare: number;
+}
+
+/**
+ * The tax-free part of a gain on the sale, § 9-3.
+ *
+ * - Second paragraph: owned for more than one year, and lived in for at least one of the
+ *   last two years before the sale.
+ * - Third paragraph: also when the owner used at least half by rental value and let the
+ *   rest as a home. With less than half, only the owner's part is tax-free (Skatte-ABC
+ *   B-15-3.6.2).
+ * - Fourth paragraph, holiday home: owned for more than five years, and used as the
+ *   owner's holiday home for at least five of the last eight.
+ *
+ * Time the owner could not live there for work or health also counts (second paragraph
+ * letter b), and a commuter home has its own rule (B-15-4.3.9). They need more facts than
+ * the app asks for, so the page says so in text.
+ */
+export function calcSaleExemption(s: SecondHomeScenario): SaleExemption {
+  if (s.homeUse === 'holiday') {
+    return s.holdYears > 5 && holidayYearsOf(s) >= 5
+      ? { rule: 'holidayUsed', exemptShare: 1 }
+      : { rule: 'holidayTaxable', exemptShare: 0 };
+  }
+  if (!(s.holdYears > 1 && livedMonthsOf(s) >= 12)) return { rule: 'taxable', exemptShare: 0 };
+  const share = s.homeUse === 'own' && s.letScope !== 'whole' ? ownSharePctOf(s) : 100;
+  return share >= 50 ? { rule: 'lived', exemptShare: 1 } : { rule: 'livedShare', exemptShare: share / 100 };
+}
 
 export interface CapitalGains {
   salePrice: number;
   saleCosts: number; // agent fee
   gain: number; // may be negative
-  tax: number; // 0 when gain ≤ 0 (no loss benefit modeled)
+  /** Negative = the tax a deductible loss saves (§ 9-4); what one year's income cannot use is carried forward. */
+  tax: number;
   netProceeds: number; // sale price − sale costs − tax (before mortgage payoff)
 }
 
@@ -280,6 +515,7 @@ export function calcPropertyCapitalGains(
   documentedImprovements: number,
   saleAgentFeePct: number,
   ratePct: number = capitalIncomeRatePct(),
+  exemptShare: number = 0,
 ): CapitalGains {
   const price = Math.max(0, salePrice);
   const saleCosts = price * (Math.max(0, saleAgentFeePct) / 100);
@@ -289,7 +525,7 @@ export function calcPropertyCapitalGains(
     Math.max(0, purchaseCosts) -
     Math.max(0, documentedImprovements) -
     saleCosts;
-  const tax = Math.max(0, gain) * (ratePct / 100);
+  const tax = exemptShare >= 1 ? 0 : taxOnNet(gain * (1 - exemptShare), ratePct);
   return { salePrice: price, saleCosts, gain, tax, netProceeds: price - saleCosts - tax };
 }
 
@@ -352,6 +588,52 @@ export function scenarioLoan(s: SecondHomeScenario): number {
   return Math.max(0, s.purchasePrice) * (1 - Math.min(1, Math.max(0, s.equityShare)));
 }
 
+/** The loan and the market value a scenario carries once it is bought (after the refinancing for BRRR). */
+function scenarioBalances(s: SecondHomeScenario): { loan: number; marketValue: number } {
+  return { loan: scenarioLoan(s), marketValue: s.strategy === 'brrr' ? calcBrrr(s).arv : Math.max(0, s.purchasePrice) };
+}
+
+/** Every tax figure of a scenario, each with the rule behind it. */
+export interface ScenarioTax {
+  rent: RentTax & {
+    interest: number;
+    /** On `taxableRent` less `interest`; negative = tax saved on other income. */
+    tax: number;
+  };
+  /** `fromBalances`: the household's own figures, else the user's marginal rate. */
+  wealth: { tax: number; fromBalances: boolean; rule: WealthValueRule };
+  sale: SaleExemption & CapitalGains;
+}
+
+/** Without `household` the marginal wealth-tax rate is used. */
+export function calcScenarioTax(
+  s: SecondHomeScenario, own?: OwnIncome, household?: Household | null,
+): ScenarioTax {
+  const { loan, marketValue } = scenarioBalances(s);
+  const cf = calcRentalCashflow(s, loan, own);
+  const fromBalances = !!household && s.wealthTaxFromBalances === true;
+  const exemption = calcSaleExemption(s);
+  return {
+    rent: { ...cf.rentTax, interest: cf.annualInterest, tax: cf.rentalIncomeTax },
+    wealth: {
+      tax: fromBalances
+        ? calcWealthTaxChange(s, household)
+        : calcWealthTaxImpact(wealthValueOf(s, marketValue), loan, s.marginalWealthTaxPct).marginalWealthTax,
+      fromBalances,
+      rule: wealthRuleOf(s),
+    },
+    sale: {
+      ...exemption,
+      ...calcPropertyCapitalGains(
+        projectValue(marketValue, s.annualAppreciationPct, s.holdYears), s.purchasePrice,
+        calcPurchaseCosts(s.purchasePrice, s.dokumentavgiftPct, s.tinglysingsgebyr, s.otherPurchaseCosts).total,
+        s.documentedImprovements + (s.strategy === 'brrr' ? s.renovationCost : 0),
+        s.saleAgentFeePct, capitalIncomeRatePct(), exemption.exemptShare,
+      ),
+    },
+  };
+}
+
 export interface ScenarioSummary {
   loan: number;
   marketValue: number;
@@ -364,11 +646,10 @@ export interface ScenarioSummary {
 
 /** A compact one-line summary of a scenario, for the comparison table and the
  *  portfolio aggregate. */
-export function summarizeScenario(s: SecondHomeScenario): ScenarioSummary {
+export function summarizeScenario(s: SecondHomeScenario, own?: OwnIncome): ScenarioSummary {
   const isBrrr = s.strategy === 'brrr';
-  const loan = scenarioLoan(s);
-  const marketValue = isBrrr ? calcBrrr(s).arv : Math.max(0, s.purchasePrice);
-  const cf = calcRentalCashflow(s, loan);
+  const { loan, marketValue } = scenarioBalances(s);
+  const cf = calcRentalCashflow(s, loan, own);
   const purchaseCosts = calcPurchaseCosts(s.purchasePrice, s.dokumentavgiftPct, s.tinglysingsgebyr, s.otherPurchaseCosts).total;
   const equity = Math.max(0, s.purchasePrice) * Math.min(1, Math.max(0, s.equityShare));
   const cashNeeded = equity + purchaseCosts + (isBrrr ? Math.max(0, s.renovationCost) : 0);
@@ -407,21 +688,31 @@ export function portfolioExistingDebt(houseDebt: number, debts: Debt[]): number 
  * Aggregate the scenarios flagged `committed` into one portfolio picture, so
  * buying property #2 → #3 → #4 scales: each committed loan stacks onto your
  * existing debt, shrinking the 5×-income headroom while its cashflow adds up.
+ * `ownInterest` is the interest on the user's own mortgage (`OwnIncome`).
  */
 export function calcPortfolio(
   scenarios: SecondHomeScenario[],
   grossAnnualIncome: number,
   existingDebt: number,
+  ownInterest: number,
 ): PortfolioSummary {
+  const own: OwnIncome = { gross: grossAnnualIncome, interest: ownInterest };
   const committed = scenarios.filter((s) => s.committed);
   let totalLoan = 0, totalPropertyValue = 0, totalEquityInvested = 0, combinedMonthlyCashflow = 0;
+  let taxableNet = 0, taxEach = 0;
   for (const s of committed) {
-    const sum = summarizeScenario(s);
+    const sum = summarizeScenario(s, own);
+    const cf = calcRentalCashflow(s, sum.loan, own);
+    taxableNet += cf.taxableNet;
+    taxEach += cf.rentalIncomeTax;
     totalLoan += sum.loan;
     totalPropertyValue += sum.marketValue;
     totalEquityInvested += sum.cashNeeded;
     combinedMonthlyCashflow += sum.afterTaxMonthlyCashflow;
   }
+  // The homes are taxed together: one home's loss is used against another's profit
+  // first, and they share the one income a loss can be deducted from.
+  combinedMonthlyCashflow += (taxEach - taxOnNet(taxableNet, capitalIncomeRatePct(), own)) / 12;
   const cumulativeDebt = Math.max(0, existingDebt) + totalLoan;
   const dti = calcDebtToIncome(cumulativeDebt, grossAnnualIncome);
   return {

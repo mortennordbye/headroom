@@ -1,5 +1,6 @@
-import type { SalaryEntry, JobEntry, HoursSnapshot } from '../context/FinanceContext';
+import type { BonusEntry, SalaryEntry, JobEntry, HoursSnapshot, OvertimeEntry } from '../context/FinanceContext';
 import { addMonthsKey } from './date';
+import type { JobExtraPay } from './feriepenger';
 
 /** Average weeks in a month (52 / 12), for converting weekly hours to monthly. */
 export const WEEKS_PER_MONTH = 4.345;
@@ -74,6 +75,22 @@ export function activeJobBreakdown(
 }
 
 /**
+ * The salary of the month's main job: of the jobs active then, the one with the
+ * highest base (the newest salary when equal). With no active job, the newest
+ * salary. With one job at a time it is `salaryAt`.
+ */
+export function mainSalaryAt(month: string, salaries: SalaryEntry[], jobs: JobEntry[]): SalaryEntry | null {
+  const active = activeJobBreakdown(salaries, jobs, month);
+  if (active.length === 0) return salaryAt(month, salaries);
+  const highest = Math.max(...active.map(c => c.base));
+  const main = new Set(active.filter(c => c.base === highest).map(c => c.jobId));
+  return salaryAt(month, salaries.filter(s => main.has(s.jobId)));
+}
+
+/** What says that two jobs are at the same employer: the name, without case or outer spaces. Empty = unknown. */
+export const employerKey = (job: JobEntry): string => (job.employer ?? '').trim().toLowerCase();
+
+/**
  * Each job's gross that month with its end date, for the per-job holiday-pay
  * split (`holidayPayYear`). Reads the same jobs as `activeJobBreakdown`. An old
  * job that ends in the month its successor starts (older saved data) does not
@@ -86,6 +103,42 @@ export function activeJobBreakdown(
  * end date, and the role change is no exit and no job change.
  */
 export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
+  const { employment, lastMonth } = employmentsOf(salaries, jobs);
+  return (monthKey: string) => activeJobBreakdown(salaries, jobs, monthKey)
+    .map(c => {
+      const job = c.job && employment(c.job);
+      return { jobId: job?.id ?? c.jobId, gross: c.gross, endDate: lastMonth(job) };
+    });
+}
+
+/** Whether a bonus row gives holiday pay: the user's choice, else yes for a commission and no for the rest. Holiday pay itself never does. */
+export const givesHolidayPay = (b: Pick<BonusEntry, 'type' | 'holidayPay'>): boolean =>
+  b.type !== 'holiday_pay' && (b.holidayPay ?? b.type === 'commission');
+
+/**
+ * Overtime and the bonus rows that give holiday pay (`givesHolidayPay`), for the
+ * holiday-pay split, on the employment that paid them, as `jobGrossFor` names
+ * it. A row without a job goes to the month's main job (`mainSalaryAt`): of
+ * several active jobs, the one with the highest base.
+ */
+export function jobExtraPay(
+  salaries: SalaryEntry[], jobs: JobEntry[], bonuses: readonly BonusEntry[], overtime: readonly OvertimeEntry[],
+): JobExtraPay[] {
+  const rows = [...bonuses.filter(givesHolidayPay), ...overtime].filter(r => typeof r.date === 'string');
+  if (rows.length === 0) return [];
+  const { employment, lastMonth } = employmentsOf(salaries, jobs);
+  return rows.flatMap(r => {
+    const month = r.date.slice(0, 7);
+    const jobId = r.jobId || mainSalaryAt(month, salaries, jobs)?.jobId;
+    if (!jobId) return [];
+    const own = jobs.find(j => j.id === jobId);
+    const job = own && employment(own);
+    return [{ jobId: job?.id ?? jobId, month, amount: r.amount, endDate: lastMonth(job) }];
+  });
+}
+
+/** A job's employment (its last role at the same employer) and an employment's last month. */
+function employmentsOf(salaries: SalaryEntry[], jobs: JobEntry[]) {
   const lastMonth = (job: JobEntry | undefined): string | null => {
     const end = job?.endDate;
     if (!job || !end) return null;
@@ -93,11 +146,10 @@ export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
       o.id !== job.id && o.startDate === end && o.endDate !== end && salaries.some(s => s.jobId === o.id && s.effectiveDate <= end));
     return handedOver ? addMonthsKey(end, -1) : end;
   };
-  const employer = (job: JobEntry) => job.employer.trim().toLowerCase();
   const nextRole = (job: JobEntry): JobEntry | undefined => {
     const end = job.endDate;
-    if (!end || !employer(job)) return undefined;
-    return jobs.find(o => o.id !== job.id && o.startDate > job.startDate && employer(o) === employer(job)
+    if (!end || !employerKey(job)) return undefined;
+    return jobs.find(o => o.id !== job.id && o.startDate > job.startDate && employerKey(o) === employerKey(job)
       && (o.startDate === end || o.startDate === addMonthsKey(end, 1)) && salaries.some(s => s.jobId === o.id));
   };
   const employment = (job: JobEntry): JobEntry => {
@@ -105,11 +157,7 @@ export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
     for (let next = nextRole(last); next; next = nextRole(last)) last = next;
     return last;
   };
-  return (monthKey: string) => activeJobBreakdown(salaries, jobs, monthKey)
-    .map(c => {
-      const job = c.job && employment(c.job);
-      return { jobId: job?.id ?? c.jobId, gross: c.gross, endDate: lastMonth(job) };
-    });
+  return { employment, lastMonth };
 }
 
 /** A run of consecutive months in which the same two or more jobs all count. */
@@ -233,12 +281,12 @@ export function hoursAt(
 }
 
 /**
- * The job an unassigned hours snapshot belongs to: the job of the salary active
- * at its month (the same salary `hoursAt` is evaluated against). Undefined when
+ * The job an unassigned hours snapshot belongs to: the main job of its month
+ * (`mainSalaryAt`, the same salary `hoursAt` is evaluated against). Undefined when
  * no salary was active then, so the snapshot stays unassigned.
  */
-export function jobIdForHoursSnapshot(snapshot: HoursSnapshot, salaries: SalaryEntry[]): string | undefined {
-  return salaryAt(snapshot.periodMonth, salaries)?.jobId || undefined;
+export function jobIdForHoursSnapshot(snapshot: HoursSnapshot, salaries: SalaryEntry[], jobs: JobEntry[]): string | undefined {
+  return mainSalaryAt(snapshot.periodMonth, salaries, jobs)?.jobId || undefined;
 }
 
 /**

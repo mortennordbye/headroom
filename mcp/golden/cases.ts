@@ -9,6 +9,7 @@
 
 import type { ExportPayload } from '../../src/context/FinanceContext';
 import { sanitizeCompanies, withCompaniesSummary, type CompaniesState } from '../../src/lib/companies';
+import type { ForeignPension } from '../../src/lib/foreignPension';
 import { fullFixture } from '../fixture';
 
 /** The frozen "now" of the test process (12 December 2026, 10:00 in Oslo). */
@@ -131,13 +132,60 @@ const LISTING = { url: 'https://example.com/ad/1', address: 'Annengata 2', postn
 
 // ── Setups ───────────────────────────────────────────────────────────────────
 
+const noPurchases = { note: 'no purchase is recorded, so the plan runs over all the month\'s days', blob: (b: ExportPayload) => { b.dailyTransactions = b.dailyTransactions.filter((tx) => tx.kind === 'income'); } };
 const postingDue = { note: 'the savings transfer s1 last posted 2026-11, so this month is due', blob: (b: ExportPayload) => { b.savings[0].lastPostedMonth = '2026-11'; } };
 const catchUpWaiting = { note: 'the savings transfer s1 last posted 2026-09: three months behind, a catch-up question', blob: (b: ExportPayload) => { b.savings[0].lastPostedMonth = '2026-09'; } };
+const loanCatchUpsWaiting = {
+  note: 'a plan paydown and a smaller instalment on the mortgage last posted 2026-09: two catch-up questions on one loan',
+  blob: (b: ExportPayload) => {
+    const row = { type: 'fixed' as const, destinationKind: 'mortgage' as const, lastPostedMonth: '2026-09' };
+    b.savingsAllocations = [...(b.savingsAllocations ?? []), { id: 'a3', percent: 0, mode: 'amount', amount: 9000, destinationKind: 'mortgage' }];
+    b.fixedExpenses = [...b.fixedExpenses,
+      { id: 'f-extra', name: 'Extra', amount: 9000, allocationId: 'a3', ...row }, { id: 'f-inst', name: 'Instalment', amount: 4000, ...row }];
+  },
+};
 const gainReviewWaiting = {
   note: 'a gain review waits for 2026-12 (5000 kr posted into the portfolio)',
   blob: (b: ExportPayload) => { b.assets.gainReviewMonth = '2026-12'; b.assets.gainReviewAmount = 5000; },
 };
+const setByUser = {
+  note: 'a tax rate the user set',
+  blob: (b: ExportPayload) => { b.assets.taxRate = 22; b.touched = { ...b.touched, 'assets.taxRate': '2026-11' }; },
+};
+const autoRow = {
+  note: 'an automatic category that no rule gives any more, and a rule for the text',
+  blob: (b: ExportPayload) => { b.dailyTransactions.push({ id: 'x1', date: '2026-12-03', description: 'REMA demo', amount: 200, category: 'health', categorySource: 'auto', kind: 'expense' }); },
+};
+const insuranceSpend = {
+  note: 'an insurance payment this month, so the fixed expense f3 looks like the category insurance',
+  blob: (b: ExportPayload) => { b.dailyTransactions.push({ id: 'x1', date: '2026-12-03', description: 'Demo insurer', amount: 1200, category: 'insurance', kind: 'expense' }); },
+};
 const oneWrite = { note: 'one write first (set_category_budget transport 1500)', calls: [{ tool: 'set_category_budget', args: { category: 'transport', amount: 1500 } }] };
+const billedHours = {
+  note: 'job j1 bills 1200 an hour with 5 % commission, two billed months, and a commission paid 2026-12',
+  blob: (b: ExportPayload) => {
+    b.jobs = b.jobs!.map((j) => (j.id === 'j1' ? { ...j, billingRate: 1200, commissionPct: 5 } : j));
+    b.billedHours = [
+      { id: 'bh1', jobId: 'j1', periodMonth: '2026-11', hours: 120, rate: 1200 },
+      { id: 'bh2', jobId: 'j1', periodMonth: '2026-10', hours: 100, rate: 1100 },
+    ];
+    b.bonuses = [...b.bonuses!, { id: 'b2', date: '2026-12-15', amount: 7200, type: 'commission', jobId: 'j1', includeInBudget: true }];
+  },
+};
+const twoJobs = {
+  note: 'a second job j2 from 2026-07, with its own salary',
+  blob: (b: ExportPayload) => {
+    b.jobs = [{ ...b.jobs![0], endDate: '2026-06' }, { id: 'j2', startDate: '2026-07', endDate: null, employer: 'Demo Consulting AS', role: 'Senior', contractedHoursPerWeek: 37.5 }];
+    b.salaries = [...b.salaries!, { id: 'sal2', jobId: 'j2', effectiveDate: '2026-07', grossAnnual: 840000, changeType: 'job_change' }];
+  },
+};
+const overlappingJobs = {
+  note: 'a side job j2 at 120000 a year from 2026-07, beside j1',
+  blob: (b: ExportPayload) => {
+    b.jobs = [...b.jobs!, { id: 'j2', startDate: '2026-07', endDate: null, employer: 'Demo Side AS', role: 'Advisor', contractedHoursPerWeek: 7.5 }];
+    b.salaries = [...b.salaries!, { id: 'sal2', jobId: 'j2', effectiveDate: '2026-07', grossAnnual: 120000, changeType: 'initial' }];
+  },
+};
 const quickSetup = {
   note: 'quick setup of the company model first',
   calls: [{
@@ -161,6 +209,16 @@ const MANY_IDS = Array.from({ length: 21 }, (_, i) => `x${i + 1}`);
 
 // ── The cases ────────────────────────────────────────────────────────────────
 
+const foreignPensions: ForeignPension[] = [
+  { id: 'fp-1', name: 'IRA', country: 'USA', kind: 'account', amount: 500000, startAge: 65, growthRate: 5, payoutYears: 20, tax: 'free', inWealthTax: true },
+  { id: 'fp-2', name: 'State pension', country: 'UK', kind: 'income', amount: 6000, per: 'month', startAge: 68, tax: 'pension' },
+];
+/** A co-owner of half the home, in every past month too. */
+const coOwned = {
+  note: 'a co-owner who owns half the home',
+  blob: (b: ExportPayload) => { b.assets.coOwners = [{ id: 'co-x', name: 'Kari Nordmann', ownershipPct: 50 }]; },
+};
+
 const c = (id: string, tool: string, args: Args = {}, setup?: GoldenCase['setup']): GoldenCase => ({ id, tool, args, ...(setup ? { setup } : {}) });
 
 export const CASES: GoldenCase[] = [
@@ -169,13 +227,19 @@ export const CASES: GoldenCase[] = [
   c('get_overview-posting-due', 'get_overview', {}, postingDue),
   c('get_budget_summary', 'get_budget_summary'),
   c('get_budget_summary-past-month', 'get_budget_summary', { month: '2026-06' }),
+  c('get_budget_summary-no-purchases', 'get_budget_summary', {}, noPurchases),
   c('get_spending_analysis', 'get_spending_analysis'),
   c('get_pending_questions', 'get_pending_questions'),
   c('get_pending_questions-catch-up', 'get_pending_questions', {}, catchUpWaiting),
+  c('get_pending_questions-loan-catch-ups', 'get_pending_questions', {}, loanCatchUpsWaiting),
   c('get_pending_questions-gain-review', 'get_pending_questions', {}, gainReviewWaiting),
   c('get_recommendations', 'get_recommendations'),
   c('get_savings_and_goals', 'get_savings_and_goals'),
   c('get_debt_analysis', 'get_debt_analysis'),
+  c('get_debt_analysis-rate-history', 'get_debt_analysis', {}, {
+    note: 'the first debt has an earlier rate',
+    blob: (b) => { b.debts![0] = { ...b.debts![0], rateHistory: [{ ratePct: 4, until: '2026-05' }] }; },
+  }),
   c('get_debt_analysis-snowball-extra', 'get_debt_analysis', { extraMonthly: 2000, strategy: 'snowball' }),
   c('get_year_review', 'get_year_review'),
   c('get_year_review-2025', 'get_year_review', { year: 2025 }),
@@ -193,7 +257,13 @@ export const CASES: GoldenCase[] = [
   c('list_payslips', 'list_payslips'),
   c('get_salary_history', 'get_salary_history'),
   c('get_salary_history-year', 'get_salary_history', { year: 2026 }),
+  c('get_salary_history-commission', 'get_salary_history', { year: 2026 }, billedHours),
+  c('get_salary_history-two-jobs', 'get_salary_history', { year: 2026 }, twoJobs),
+  c('get_salary_history-overlapping-jobs', 'get_salary_history', { year: 2026 }, overlappingJobs),
+  c('get_income-billing', 'get_income', { view: 'billing' }, billedHours),
+  c('get_income-billing-none', 'get_income', { view: 'billing' }),
   c('get_pension', 'get_pension'),
+  c('get_pension-foreign', 'get_pension', {}, { note: 'pension from abroad', blob: (b) => { b.pension!.foreignPensions = foreignPensions; } }),
   c('get_forecast', 'get_forecast'),
   c('get_forecast-levers', 'get_forecast', { years: 10, raisePct: 2, savingsPct: 30, returnPct: 5, inflationPct: 2.5 }),
   c('get_forecast-cpi', 'get_forecast', { years: 5 }, {
@@ -203,14 +273,55 @@ export const CASES: GoldenCase[] = [
 
   // Housing
   c('get_mortgage', 'get_mortgage'),
+  c('get_mortgage-serial-rate-history', 'get_mortgage', {}, {
+    note: 'a serial loan whose rate changed in 2026-07',
+    blob: (b) => { b.homeowner = { ...b.homeowner!, loanType: 'serial', rateHistory: [{ ratePct: 4.5, until: '2026-06' }] }; },
+  }),
+  c('get_mortgage-prior-interest', 'get_mortgage', {}, {
+    note: 'a move completed in August 2026, with the interest on the loan before it',
+    blob: (b) => { b.homeowner = { ...b.homeowner!, startDate: '2026-08', loanSince: '2026-08', priorLoanInterest: { year: 2026, amount: 37000 } }; },
+  }),
   c('get_mortgage-first-buyer', 'get_mortgage', {}, { note: 'housing mode first_buyer (planned loan)', blob: (b) => { b.housingMode = 'first_buyer'; } }),
   c('get_housing', 'get_housing'),
+  c('get_housing-own-use', 'get_housing', {}, {
+    note: 'the owner lives in the second home and lets most of it; married, with the household\'s wealth tax',
+    calls: [
+      { tool: 'set_profile', args: { civilStatus: 'married', spouseNetWealth: 5_000_000 } },
+      { tool: 'update_second_home_scenario', args: { id: 'sh1', homeUse: 'own', ownSharePct: 40, letMonths: 10, wealthTaxFromBalances: true } },
+    ],
+  }),
   c('get_residences_and_scenarios', 'get_residences_and_scenarios'),
 
   // Employer cost and company model
   c('get_employer_cost', 'get_employer_cost'),
   c('get_company_model', 'get_company_model'),
   c('get_company_model-after-quick', 'get_company_model', {}, quickSetup),
+  c('get_company_model-commission', 'get_company_model', {}, {
+    note: 'the consultants on 47 % commission',
+    calls: [{ tool: 'upsert_company_group', args: { id: 'cg1', payType: 'commission', commissionPct: 47 } }],
+  }),
+  c('get_company_model-client-loss', 'get_company_model', {}, {
+    note: 'the largest client gone from March',
+    calls: [{ tool: 'update_company_settings', args: { scenario: 'clientLoss', clientLoss: { sharePct: 20, months: 4, fromMonth: 3 } } }],
+  }),
+  c('get_company_model-cash', 'get_company_model', { view: 'cash' }, {
+    note: 'the largest client gone from March, 1,5 mill in the bank and clients who pay after 45 days',
+    calls: [{ tool: 'update_company_settings', args: { scenario: 'clientLoss', clientLoss: { sharePct: 20, months: 4, fromMonth: 3 }, cash: { opening: 1_500_000, payDays: 45 } } }],
+  }),
+  c('get_company_model-hire', 'get_company_model', {}, {
+    note: 'two new consultants from March, with the largest client gone',
+    calls: [
+      { tool: 'update_company_settings', args: { scenario: 'clientLoss', clientLoss: { sharePct: 20, months: 4, fromMonth: 3 } } },
+      { tool: 'edit_company_model_rows', args: { action: 'set_new_hire', company_hire: { active: true, groupId: 'cg1', count: 2, fromMonth: 3 } } },
+    ],
+  }),
+  c('get_company_model-hire-cash', 'get_company_model', { view: 'cash' }, {
+    note: 'two new consultants from March',
+    calls: [{ tool: 'edit_company_model_rows', args: { action: 'set_new_hire', company_hire: { active: true, groupId: 'cg1', count: 2, fromMonth: 3 } } }],
+  }),
+  c('simulate-company-hire', 'simulate', { view: 'company', hire: { active: true, groupId: 'cg2', count: 1, fromMonth: 3, rampMonths: 2, onceEach: 150_000 } }),
+  c('simulate_company-scenario', 'simulate_company', { scenario: 'quietMarket' }),
+  c('simulate_company-client-loss', 'simulate_company', { scenario: 'clientLoss', clientLoss: { sharePct: 25, months: 3, fromMonth: 9 } }),
   c('simulate_company-levers', 'simulate_company', { levers: { utilizationPp: 5, ratePct: 2 } }),
   c('simulate_company-patches', 'simulate_company', {
     groups: [
@@ -221,16 +332,25 @@ export const CASES: GoldenCase[] = [
     costs: [{ id: 'cc2', amount: 30000 }, { label: 'Travel', amount: 200000, per: 'company' }],
     resale: { cost: 1000000, markupPct: 10 },
   }),
+  c('simulate_company-commission', 'simulate_company', { groups: [{ id: 'cg1', payType: 'commission', commissionPct: 47 }, { id: 'cg2', payType: 'commission', commissionPct: 60, commissionCovers: 'all' }] }),
   c('simulate_company-unknown-group', 'simulate_company', { groups: [{ id: 'nope', count: 1 }] }),
 
   // Assets, transactions, history, settings, raw
   c('get_assets_and_debts', 'get_assets_and_debts'),
+  c('get_forecast-married', 'get_forecast', { years: 3 }, {
+    note: 'married first, the spouse\'s wealth and an interest part given',
+    calls: [{ tool: 'set_profile', args: { civilStatus: 'married', spouseNetWealth: 5_000_000, interestSharePct: 80 } }],
+  }),
   c('get_asset_projection', 'get_asset_projection'),
   c('get_asset_projection-5y', 'get_asset_projection', { years: 5 }),
   c('query_transactions', 'query_transactions'),
   c('query_transactions-filters', 'query_transactions', { from: '2026-06', to: '2026-06', category: 'groceries' }),
   c('query_transactions-text-limit', 'query_transactions', { text: 'grocery', limit: 1 }),
   c('query_transactions-all-rows', 'query_transactions', { excludeTransfers: false, kind: 'expense', minAmount: 100, maxAmount: 3000 }),
+  c('query_transactions-foreign', 'query_transactions', { text: 'hotel' }, {
+    note: 'a bank row in euro, converted to kr by the sync',
+    blob: (b) => { b.dailyTransactions.push({ id: 'eb-a1b2c3d4-9', date: '2026-12-09', description: 'Hotel', amount: 1062.5, originalAmount: 100, originalCurrency: 'EUR', category: 'travel', kind: 'expense', account: BANK_ACCOUNT_KEY, replacedPending: '' }); },
+  }),
   c('query_transactions-rules', 'query_transactions', { view: 'rules' }),
   c('list_transaction_templates', 'list_transaction_templates'),
   c('list_history', 'list_history', {}, oneWrite),
@@ -299,6 +419,8 @@ export const CASES: GoldenCase[] = [
   c('run_monthly_work-catch-up', 'run_monthly_work', {}, catchUpWaiting),
   c('answer_catch_up-rule-all', 'answer_catch_up', { ruleId: 's1', choice: 'all' }, catchUpWaiting),
   c('answer_catch_up-every-one', 'answer_catch_up', { all: true, choice: 'one' }, catchUpWaiting),
+  c('answer_catch_up-loan-together', 'answer_catch_up', { answers: [{ ruleId: 'f-extra', choice: 'one' }, { ruleId: 'f-inst', choice: 'all' }] }, loanCatchUpsWaiting),
+  c('answer_catch_up-loan-part', 'answer_catch_up', { ruleId: 'f-extra', choice: 'all' }, loanCatchUpsWaiting),
   c('answer_catch_up-none-waiting', 'answer_catch_up', { ruleId: 's1', choice: 'all' }),
   c('resolve_gain_review', 'resolve_gain_review', { unrealizedGain: 120000, portfolio: 520000 }, gainReviewWaiting),
   c('resolve_gain_review-skip', 'resolve_gain_review', { skip: true }, gainReviewWaiting),
@@ -321,12 +443,18 @@ export const CASES: GoldenCase[] = [
   c('set_category_budget-unchanged', 'set_category_budget', { category: 'groceries', amount: 6000 }),
   c('add_fixed_expense', 'add_fixed_expense', { name: 'Gym', amount: 500, type: 'subscription', category: 'health' }),
   c('add_fixed_expense-debt', 'add_fixed_expense', { name: 'Card payoff', amount: 1000, destinationKind: 'debt', debtId: 'd2' }),
+  c('add_fixed_expense-follows-serial', 'add_fixed_expense', { name: 'Mortgage', destinationKind: 'mortgage', followsLoan: true }, {
+    note: 'a serial mortgage: the amount is worked out from the loan',
+    blob: (b) => { b.homeowner = { ...b.homeowner!, loanType: 'serial' }; },
+  }),
   c('add_fixed_expense-mortgage', 'add_fixed_expense', { name: 'Extra mortgage', amount: 2000, destinationKind: 'mortgage', mortgagePaymentScope: 'whole' }),
   c('update_fixed_expense', 'update_fixed_expense', { id: 'f2', amount: 199, match: 'STREAMCO' }),
   c('update_fixed_expense-rollover', 'update_fixed_expense', { id: 'f4', rollover: true }),
   c('update_fixed_expense-unknown', 'update_fixed_expense', { id: 'nope', amount: 1 }),
+  c('update_fixed_expense-loan-waits', 'update_fixed_expense', { id: 'f-inst', amount: 5000 }, loanCatchUpsWaiting),
   c('delete_fixed_expense', 'delete_fixed_expense', { id: 'f3' }),
   c('delete_fixed_expense-unknown', 'delete_fixed_expense', { id: 'nope' }),
+  c('delete_fixed_expense-loan-waits', 'delete_fixed_expense', { id: 'f-extra' }, loanCatchUpsWaiting),
   c('set_monthly_income', 'set_monthly_income', { month: '2026-12', amount: 62000 }),
   c('set_monthly_income-clear', 'set_monthly_income', { month: '2026-05', clear: true }),
 
@@ -336,6 +464,12 @@ export const CASES: GoldenCase[] = [
   c('add_transaction-outlay', 'add_transaction', { date: '2026-12-11', description: 'Hotel for client', amount: 1800, category: 'travel', segment: 'outlay' }),
   c('update_transaction', 'update_transaction', { id: 't2', amount: 2100, category: 'groceries' }),
   c('update_transaction-segment', 'update_transaction', { id: 't1', segment: 'oneOff' }),
+  c('add_transaction-to-account', 'add_transaction', { date: '2026-12-10', description: 'Moved to savings', amount: 1500, counterpartyAccountNumber: '1234.56.78903' }),
+  c('update_transaction-account-clear', 'update_transaction', { id: 't7', counterpartyAccountNumber: null }, {
+    note: 'the row has the other account\'s number',
+    blob: (b) => { b.dailyTransactions = b.dailyTransactions.map((t) => (t.id === 't7' ? { ...t, counterpartyAccountNumber: '12345678903' } : t)); },
+  }),
+  c('update_transaction-account-invalid', 'update_transaction', { id: 't7', counterpartyAccountNumber: '12345678901' }),
   c('update_transaction-unknown', 'update_transaction', { id: 'nope', amount: 1 }),
   c('delete_transaction', 'delete_transaction', { id: 't3' }),
   c('delete_transaction-unknown', 'delete_transaction', { id: 'nope' }),
@@ -348,6 +482,9 @@ export const CASES: GoldenCase[] = [
   c('mark_outlays_refunded', 'mark_outlays_refunded', { ids: ['t6'] }),
   c('mark_outlays_refunded-month', 'mark_outlays_refunded', { ids: ['t6'], month: '2026-11' }),
   c('mark_outlays_refunded-clear', 'mark_outlays_refunded', { ids: ['t6'], clear: true }, { note: 't6 marked refunded first', calls: [{ tool: 'mark_outlays_refunded', args: { ids: ['t6'] } }] }),
+  c('mark_outlays_refunded-partial', 'mark_outlays_refunded', { ids: ['t6'], amount: 200, month: '2026-11', ref: '17-2026' }),
+  c('mark_outlays_refunded-too-much', 'mark_outlays_refunded', { ids: ['t6'], amount: 451 }),
+  c('mark_outlays_refunded-settle', 'mark_outlays_refunded', { ids: ['t6'], settle: true }, { note: 't6 refunded in part first', calls: [{ tool: 'mark_outlays_refunded', args: { ids: ['t6'], amount: 200 } }] }),
   c('mark_outlays_refunded-not-outlay', 'mark_outlays_refunded', { ids: ['t1'] }),
   c('add_rule-category', 'add_rule', { type: 'category', match: 'KIWI', category: 'groceries' }),
   c('add_rule-label', 'add_rule', { type: 'label', match: 'VIPPS', label: 'Vipps' }),
@@ -418,6 +555,8 @@ export const CASES: GoldenCase[] = [
 
   // Debts
   c('upsert_debt-create', 'upsert_debt', { name: 'Car loan', type: 'consumer', balance: 150000, rate: 7.5, minPayment: 3000 }),
+  c('upsert_debt-serial', 'upsert_debt', { name: 'Car loan', type: 'consumer', balance: 150000, rate: 7.5, minPayment: 3000, loanType: 'serial' }),
+  c('upsert_debt-rate-from', 'upsert_debt', { id: 'd1', rate: 5.1, rateFrom: '2026-10' }),
   c('upsert_debt-update', 'upsert_debt', { id: 'd1', balance: 195000, interestFreeUntil: null }),
   c('upsert_debt-card', 'upsert_debt', { id: 'd2', rateUnknown: true, creditLimit: 50000 }),
   c('upsert_debt-unknown', 'upsert_debt', { id: 'nope', balance: 1 }),
@@ -447,10 +586,21 @@ export const CASES: GoldenCase[] = [
   c('update_hours_snapshot', 'update_hours_snapshot', { id: 'hs1', actualHoursPerWeek: 38 }),
   c('delete_hours_snapshot', 'delete_hours_snapshot', { id: 'hs1' }),
   c('delete_hours_snapshot-unknown', 'delete_hours_snapshot', { id: 'nope' }),
+  c('add_bonus-commission', 'add_bonus', { date: '2026-12-15', amount: 7200, type: 'commission', jobId: 'j1' }),
+  c('add_bonus-gives-holiday-pay', 'add_bonus', { date: '2026-12-15', amount: 20000, type: 'performance', jobId: 'j1', holidayPay: true }),
+  c('add_bonus-commission-no-job', 'add_bonus', { date: '2026-12-15', amount: 7200, type: 'commission' }),
+  c('update_bonus-commission-no-job', 'update_bonus', { id: 'b2', jobId: null }, billedHours),
+  c('update_job-billing', 'update_job', { id: 'j1', billingRate: 1250, commissionPct: null }, billedHours),
+  c('edit_income-create-billed_hours', 'edit_income', { action: 'create', billed_hours: { jobId: 'j1', periodMonth: '2026-12', hours: 90 } }, billedHours),
+  c('edit_income-create-billed_hours-no-rate', 'edit_income', { action: 'create', billed_hours: { jobId: 'j1', periodMonth: '2026-12', hours: 90 } }),
+  c('edit_income-update-billed_hours', 'edit_income', { action: 'update', billed_hours: { id: 'bh1', hours: 130 } }, billedHours),
+  c('delete_record-billed_hours', 'delete_record', { kind: 'billed_hours', id: 'bh1' }, billedHours),
+  c('delete_record-billed_hours-unknown', 'delete_record', { kind: 'billed_hours', id: 'nope' }, billedHours),
 
   // Payslips, tax card, payday
   c('set_payslip', 'set_payslip', { month: '2026-11', net: 53000, gross: 79000, tax: 26000, base: 78000, holidayPay: 0 }),
   c('set_payslip-net-only', 'set_payslip', { month: '2026-06', net: 52500 }),
+  c('set_payslip-reimbursement-partial', 'set_payslip', { month: '2026-12', net: 53000, reimbursements: [{ ref: '18', amount: 200 }] }),
   c('set_payslip-reimbursement', 'set_payslip', { month: '2026-12', net: 53000, reimbursements: [{ ref: '17', amount: 450 }] }),
   c('delete_payslip', 'delete_payslip', { month: '2026-06' }),
   c('delete_payslip-unknown', 'delete_payslip', { month: '2020-01' }),
@@ -465,11 +615,23 @@ export const CASES: GoldenCase[] = [
   c('update_pension', 'update_pension', { otpBalance: 260000, ipsAnnualContribution: 12000, pkbBalance: 12000 }),
   c('update_pension-ips-over-limit', 'update_pension', { ipsAnnualContribution: 25001 }),
   c('update_pension-defaults', 'update_pension', { restoreAssumptionDefaults: true }),
+  c('update_pension-base', 'update_pension', { otpIncludesOnCall: false, otpUsesLastYearPay: true }),
+  c('update_pension-foreign', 'update_pension', { foreignPensions: [...foreignPensions.map((f) => ({ ...f, amount: 700000 })), { name: 'Workplace pension', country: 'Sweden', kind: 'account', amount: 90000, startAge: 65, growthRate: 4, payoutYears: 15, tax: 'percent', taxPct: 15 }] },
+    { note: 'two rows kept with their id, one new', blob: (b) => { b.pension!.foreignPensions = foreignPensions; } }),
+  c('update_pension-foreign-refused', 'update_pension', { foreignPensions: [{ name: 'State pension', country: 'UK', kind: 'income', amount: 6000, startAge: 67, tax: 'pension' }] }),
   c('update_pension-auto-post', 'update_pension', { otpAutoPost: true, otpJobId: 'j1' }),
 
   // Mortgage and housing writes
   c('update_loan', 'update_loan', { rente: 5.2, kjoepesum: 4200000, gyldigTil: '2027-03' }),
   c('update_current_mortgage', 'update_current_mortgage', { rente: 5.4, balance: 2450000, balanceAsOf: '2026-12' }),
+  c('update_current_mortgage-rate-from', 'update_current_mortgage', { rente: 5.1, renteFrom: '2026-10' }),
+  c('update_current_mortgage-rate-history', 'update_current_mortgage', { loanType: 'serial', rateHistory: [{ ratePct: 4.5, until: '2025-06' }] }),
+  c('update_current_mortgage-prior-interest', 'update_current_mortgage', { priorLoanInterest: 37000 }, {
+    note: 'a move completed in August 2026', blob: (b) => { b.homeowner = { ...b.homeowner!, startDate: '2026-08', loanSince: '2026-08' }; },
+  }),
+  c('update_current_mortgage-prior-interest-no-move', 'update_current_mortgage', { priorLoanInterest: 37000 }),
+  c('update_current_mortgage-refinanced', 'update_current_mortgage', { startDate: '2026-08' }),
+  c('update_current_mortgage-rate-from-later', 'update_current_mortgage', { rente: 5.1, renteFrom: '2027-02' }),
   c('update_current_mortgage-term', 'update_current_mortgage', { termYears: 20, termMonths: 6, accountLabel: 'Huslån' }),
   c('set_housing_mode-transitioning', 'set_housing_mode', { mode: 'transitioning' }),
   c('set_housing_mode-first-buyer', 'set_housing_mode', { mode: 'first_buyer' }),
@@ -478,6 +640,10 @@ export const CASES: GoldenCase[] = [
   c('set_bsu_used', 'set_bsu_used', { used: true }),
   c('set_co_owners', 'set_co_owners', { coOwners: [{ name: 'Partner', ownershipPct: 50, debtSharePct: 40, since: '2020-01' }] }),
   c('set_co_owners-none', 'set_co_owners', { coOwners: [] }),
+  c('set_co_owners-spouse-not-marked', 'set_co_owners', { coOwners: [{ name: 'Partner', ownershipPct: 50, since: '2020-01' }] }, {
+    note: 'married with an interest part first: it is not used until the spouse is marked',
+    calls: [{ tool: 'set_profile', args: { civilStatus: 'married', interestSharePct: 80 } }],
+  }),
   c('update_borrowing_check', 'update_borrowing_check', { bonusAnnual: 30000, includeBonus: true, rentFactorPct: 80 }),
   c('update_borrowing_check-overrides', 'update_borrowing_check', { baseSalaryOverride: 800000, creditFramesOverride: 0, liquidOverride: null }),
   c('add_residence', 'add_residence', {
@@ -489,15 +655,34 @@ export const CASES: GoldenCase[] = [
   c('update_residence-sale-no-move-out', 'update_residence', { id: 'r1', salePrice: 4100000 }),
   c('update_residence-unknown', 'update_residence', { id: 'nope', rooms: 1 }),
   c('delete_residence', 'delete_residence', { id: 'r1' }),
+  c('complete_move', 'edit_residences', {
+    action: 'complete_move',
+    move: { moveOutDate: '2026-11-30', salePrice: 4150000, address: 'Testveien 5', purchasePrice: 5300000, loanAmount: 3400000 },
+  }, { note: 'housing mode transitioning', blob: (b) => { b.housingMode = 'transitioning'; } }),
+  c('complete_move-prior-interest', 'edit_residences', {
+    action: 'complete_move',
+    move: { moveOutDate: '2026-11-30', salePrice: 4150000, address: 'Testveien 5', purchasePrice: 5300000, loanAmount: 3400000, priorLoanInterest: 41000 },
+  }, { note: 'housing mode transitioning', blob: (b) => { b.housingMode = 'transitioning'; } }),
+  c('complete_move-not-transitioning', 'edit_residences', {
+    action: 'complete_move',
+    move: { moveOutDate: '2026-11-30', salePrice: null, address: 'Testveien 5', purchasePrice: 5300000, loanAmount: 3400000 },
+  }),
   c('add_second_home_scenario-defaults', 'add_second_home_scenario', {}),
   c('add_second_home_scenario-brrr', 'add_second_home_scenario', { name: 'BRRR test', strategy: 'brrr', mortgageRatePct: 5.5, renovationCost: 300000, afterRepairValue: 3600000 }),
   c('update_second_home_scenario', 'update_second_home_scenario', { id: 'sh1', monthlyRent: 16000, committed: false }),
+  c('update_second_home_scenario-serial', 'update_second_home_scenario', { id: 'sh1', loanType: 'serial' }),
+  c('update_second_home_scenario-own-use', 'update_second_home_scenario', { id: 'sh1', homeUse: 'holiday', letMonths: 3, holidayYears: 6, wealthTaxFromBalances: true }),
+  c('update_second_home_scenario-serial-own-use', 'update_second_home_scenario', { id: 'sh1', loanType: 'serial', homeUse: 'own', letScope: 'whole', letTerm: 'short', letMonths: 3, livedMonths: 20 }),
+  c('update_second_home_scenario-over-range', 'update_second_home_scenario', { id: 'sh1', letMonths: 13 }),
   c('update_second_home_scenario-unknown', 'update_second_home_scenario', { id: 'nope', monthlyRent: 1 }),
   c('delete_second_home_scenario', 'delete_second_home_scenario', { id: 'sh1' }),
 
   // Company model writes
   c('upsert_company_group-create', 'upsert_company_group', { name: 'Juniors', kind: 'delivery', count: 5, avgGross: 600000, billablePct: 80, hourlyRate: 1000, realizationPct: 95 }),
   c('upsert_company_group-update', 'upsert_company_group', { id: 'cg2', count: 4 }),
+  c('upsert_company_group-commission-create', 'upsert_company_group', { name: 'Freelancers', kind: 'delivery', count: 2, billablePct: 80, hourlyRate: 1400, payType: 'commission', commissionPct: 50, commissionCovers: 'all' }),
+  c('upsert_company_group-commission-update', 'upsert_company_group', { id: 'cg2', payType: 'commission', commissionPct: 47 }),
+  c('upsert_company_group-commission-support', 'upsert_company_group', { id: 'cg3', payType: 'commission', commissionPct: 47 }),
   c('upsert_company_group-unknown', 'upsert_company_group', { id: 'nope', count: 1 }),
   c('delete_company_group', 'delete_company_group', { id: 'cg3' }),
   c('delete_company_group-self', 'delete_company_group', { id: 'cg1' }),
@@ -506,6 +691,13 @@ export const CASES: GoldenCase[] = [
   c('delete_company_cost_line', 'delete_company_cost_line', { id: 'cc2' }),
   c('delete_company_cost_line-unknown', 'delete_company_cost_line', { id: 'nope' }),
   c('update_company_settings', 'update_company_settings', { hours: { sickPct: 5 }, bonus: { poolPct: 10 }, targetMarginPct: 15 }),
+  c('update_company_settings-client-loss', 'update_company_settings', { scenario: 'clientLoss', clientLoss: { sharePct: 20, months: 4, fromMonth: 3 } }),
+  c('edit_company_model_rows-hire', 'edit_company_model_rows', { action: 'set_new_hire', company_hire: { active: true, groupId: 'cg1', count: 2, fromMonth: 3 } }),
+  c('edit_company_model_rows-hire-half', 'edit_company_model_rows', { action: 'set_new_hire', company_hire: { active: true, count: 2 } }),
+  c('edit_company_model_rows-hire-support-group', 'edit_company_model_rows', { action: 'set_new_hire', company_hire: { active: true, groupId: 'cg3', count: 2, fromMonth: 3 } }),
+  c('update_company_settings-cash', 'update_company_settings', { cash: { opening: 1_500_000, payDays: 45, bufferMonths: 2, dividendMonth: 6 } }),
+  c('update_company_settings-cash-bad-month', 'update_company_settings', { cash: { bonusMonth: 13 } }),
+  c('update_company_settings-client-loss-half', 'update_company_settings', { scenario: 'clientLoss', clientLoss: { sharePct: 20 } }),
   c('update_company_settings-mode', 'update_company_settings', { mode: 'simple', selfGroupId: 'cg2' }),
   c('update_company_settings-apply-levers', 'update_company_settings', { applyLevers: true }),
   c('update_company_settings-extras', 'update_company_settings', {
@@ -547,6 +739,8 @@ export const CASES: GoldenCase[] = [
     note: 'risk profile and income stability set first',
     calls: [{ tool: 'set_profile', args: { riskProfile: 'low', incomeStability: 'variable' } }],
   }),
+  c('set_profile-married', 'set_profile', { civilStatus: 'married', spouseNetWealth: 5_000_000, interestSharePct: 80 }),
+  c('set_profile-spouse-of-single', 'set_profile', { spouseNetWealth: 5_000_000 }),
   c('set_profile-unchanged', 'set_profile', { riskProfile: null, incomeStability: null }),
   c('set_ai_context', 'set_ai_context', { text: 'Demo context: saving for a cabin.' }),
   c('set_ai_context-empty', 'set_ai_context', { text: '' }),
@@ -561,6 +755,11 @@ export const CASES: GoldenCase[] = [
   }),
   c('set_bank_auto_sync-off-already', 'set_bank_auto_sync', { enabled: false }),
   c('sync_bank-consent-expired', 'sync_bank'),
+  c('bank_fill_older_rows-nothing-missing', 'bank', { action: 'fill_older_rows' }),
+  c('bank_fill_older_rows-consent-expired', 'bank', { action: 'fill_older_rows' }, {
+    note: 'a bank row with no account',
+    blob: (b) => { b.dailyTransactions.push({ id: 'eb-a1b2c3d4-8', date: '2026-01-09', description: 'Move', amount: 500, kind: 'expense' }); },
+  }),
   c('rename_bank_account', 'rename_bank_account', { key: BANK_ACCOUNT_KEY, name: 'Daily account' }),
   c('rename_bank_account-clear', 'rename_bank_account', { key: BANK_ACCOUNT_KEY, name: '' }),
   c('rename_bank_account-old-account', 'rename_bank_account', { key: OLD_ACCOUNT_KEY, name: 'Old card' }),
@@ -572,11 +771,45 @@ export const CASES: GoldenCase[] = [
   c('remove_account_data-connected', 'remove_account_data', { key: BANK_ACCOUNT_KEY, confirm: true }),
   c('remove_account_data-unknown', 'remove_account_data', { key: 'nope', confirm: true }),
 
+  // Portfolio account typed in by hand
+  c('edit_assets-portfolio-account', 'edit_assets', { action: 'set_portfolio_account', portfolio_account: { type: 'aksjesparekonto', deposits: 320000 } }),
+  c('edit_assets-portfolio-account-refused', 'edit_assets', { action: 'set_portfolio_account', portfolio_account: { deposits: 320000 } }),
+
+  // Past months without debts or an own share
+  c('get_history-history_gaps', 'get_history', { view: 'history_gaps' }),
+  c('get_history-history_gaps-co-owner', 'get_history', { view: 'history_gaps' }, coOwned),
+  c('edit_assets-fill_history', 'edit_assets', { action: 'fill_history', history_fill: { from: '2026-04', to: '2026-06', debts: [{ id: 'd2', from: '2026-05', balance: 12000 }], totalHasDebt: false } }),
+  c('edit_assets-fill_history-co-owner', 'edit_assets', { action: 'fill_history', history_fill: { from: '2026-04', to: '2026-05', totalHasDebt: true, totalIsMine: false } }, coOwned),
+  c('edit_assets-fill_history-not-answered', 'edit_assets', { action: 'fill_history', history_fill: { from: '2026-04', to: '2026-06' } }),
+  c('undo_change-fill_history', 'undo_change', { rev: 2 }, {
+    note: 'three past months filled in first',
+    calls: [{ tool: 'edit_assets', args: { action: 'fill_history', history_fill: { from: '2026-04', to: '2026-06', totalHasDebt: false } } }],
+  }),
+
+  // Rules run again over automatic categories
+  c('edit_transactions-recategorize', 'edit_transactions', { action: 'recategorize' }, autoRow),
+
+  // Restore defaults, hidden tips
+  c('edit_assets-restore-tax-rates', 'edit_assets', { action: 'update_balances', balances: { restoreTaxRateDefaults: true } }, setByUser),
+  c('edit_settings-show-tips', 'edit_settings', { action: 'show_tips_again' }),
+
+  // Balance check, budget suggestions, reminders
+  c('edit_assets-confirm-balances', 'edit_assets', { action: 'confirm_balances', balance_check: { paths: ['assets.crypto', 'assets.houseDebt'] } }),
+  c('edit_assets-confirm-balances-unknown', 'edit_assets', { action: 'confirm_balances', balance_check: { paths: ['assets.nope'] } }),
+  c('edit_budget-dismiss-suggestion', 'edit_budget', { action: 'dismiss_suggestion', suggestion: { kind: 'link', id: 'f3' } }, insuranceSpend),
+  c('edit_budget-dismiss-suggestion-unknown', 'edit_budget', { action: 'dismiss_suggestion', suggestion: { kind: 'recurring', id: 'nope' } }),
+  c('edit_settings-reminder', 'edit_settings', { action: 'set_reminder', reminder: { id: 'skatteetaten', when: 'everyDays', time: '08:30', snoozedUntil: '2026-12-15' } }),
+  c('edit_settings-reminder-refused', 'edit_settings', { action: 'set_reminder', reminder: { id: 'card', when: 'monthDay' } }),
+
   // History: undo and restore
   c('undo_change', 'undo_change', { rev: 2 }, oneWrite),
   c('undo_change-conflict', 'undo_change', { rev: 2 }, {
     note: 'transport budget set twice, then the first write undone',
     calls: [...oneWrite.calls, { tool: 'set_category_budget', args: { category: 'transport', amount: 1800 } }],
+  }),
+  c('undo_change-skipped', 'undo_change', { rev: 2 }, {
+    note: 'two transactions given a category, then one of them deleted',
+    calls: [{ tool: 'set_transactions_category', args: { ids: ['t1', 't2'], category: 'travel' } }, { tool: 'delete_transaction', args: { id: 't1' } }],
   }),
   c('undo_change-missing', 'undo_change', { rev: 999 }),
   c('restore_revision', 'restore_revision', { rev: 1 }, oneWrite),

@@ -1,3 +1,4 @@
+import { isBonusLine } from './bonusType';
 import type { ParsedPayslip, PayslipBonus, PayslipReimbursement } from './types';
 import { parsePayslipAmount, STRICT_AMOUNT as AMOUNT, STRICT_DIGITS as DIGITS } from './parsePayslipAmount';
 
@@ -87,7 +88,7 @@ function parseReimbursements(period: string[]): PayslipReimbursement[] | null {
 
 /**
  * Bonus lines in the period section: «<Lønnsart> <Beskrivelse> [Grunnlag] <Beløp>»
- * with «bonus» in the text, e.g. «Bonus Kvartalsbonus Prosent 5 000,00». The
+ * with «bonus», «provisjon» or «commission» in the text, e.g. «Bonus Kvartalsbonus Prosent 5 000,00». The
  * text drops the amount, the column words after it and a leading «Bonus» when
  * a description follows, so the line reads «Kvartalsbonus».
  */
@@ -96,7 +97,7 @@ function parseBonuses(period: string[]): PayslipBonus[] {
   const columns = new RegExp(String.raw`(?:\s+(?:Prosent|${AMOUNT}))+$`);
   const out: PayslipBonus[] = [];
   for (const line of period) {
-    if (!/bonus/i.test(line) || /feriepeng/i.test(line) || /^(?:Ansattutlegg|Gjeld til ansatte|Sum)\b/.test(line)) continue;
+    if (!isBonusLine(line) || /^(?:Ansattutlegg|Gjeld til ansatte|Sum)\b/.test(line)) continue;
     const m = trailing.exec(line);
     const n = amount(m?.[1]);
     if (!m || n == null || !(n > 0)) continue;

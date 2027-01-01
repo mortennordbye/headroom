@@ -117,6 +117,23 @@ describe('import_data action holdings: an aksjesparekonto and its transactions',
     '4\t2022-06-01\t11112222\tINNSKUDD\t\t\t99 999,00\tNOK\t2022-06-02',
   ]) };
 
+  it('deposits typed in earlier are dropped when the import knows them, and the diff says so', () => {
+    const typed = (day: string) => { const b = askBlob(); Object.assign(b.assets, { portfolioDeposits: 400000, portfolioDepositsAsOf: day }); return b; };
+    // The file has a booking of that day, so it knows the day.
+    const today = { ...TX, text: `${TX.text}\r\n9\t${DATE}\t11112222\tINNSKUDD\t\t\t1 000,00\tNOK\t` };
+    const b = typed(DATE);
+    const changes = importInto(b, { files: [FUNDS, today] });
+    expect(changes).toContainEqual({ field: 'assets.portfolioDeposits', before: 400000, after: null });
+    expect('portfolioDeposits' in b.assets).toBe(false);
+    const older = typed('2026-08-14');
+    importInto(older, { files: [FUNDS, today] });
+    expect('portfolioDeposits' in older.assets).toBe(false);
+    // The file's last booking is before the typed-in day.
+    const newer = typed(DATE);
+    importInto(newer, { files: [FUNDS, TX] });
+    expect(newer.assets.portfolioDeposits).toBe(400000);
+  });
+
   it('without transactions the gain stays as it is, and the preview says how to fix it', () => {
     const b = askBlob();
     const { prev, imp, plan } = prepareHoldingsImport(b, { files: [FUNDS] }, DATE);
@@ -150,6 +167,24 @@ describe('import_data action holdings: an aksjesparekonto and its transactions',
     expect(b.assets.portfolio).toBe(VALUE);
     expect(b.assets.unrealizedGain).toBe(VALUE - 180000);
     expect(b.holdings!.flows!['11112222']).toMatchObject({ from: '2020-01-10', to: '2022-06-01', asOf: DATE });
+  });
+
+  it('answers a waiting gain review only when the gain is known for every account', () => {
+    const waiting = () => { const b = askBlob(); Object.assign(b.assets, { gainReviewMonth: '2026-08', gainReviewAmount: 5000 }); return b; };
+    const known = waiting();
+    expect(importInto(known, { files: [STOCKS, FUNDS, TX] })).toContainEqual({ field: 'assets.gainReviewMonth', before: '2026-08', after: null });
+    expect(known.assets).not.toHaveProperty('gainReviewMonth');
+    expect(known.assets).not.toHaveProperty('gainReviewAmount');
+    // An account stored before and not in the files: its figures are old.
+    const partial = waiting();
+    importInto(partial, { files: [STOCKS, FUNDS, TX] });
+    Object.assign(partial.assets, { gainReviewMonth: '2026-08', gainReviewAmount: 5000 });
+    partial.holdings!.accounts.push({ id: '99998888', type: 'Aksje- og fondskonto', target: 'portfolio', holdings: [{ name: 'Fond', kind: 'fund', value: 100, cost: 50 }] });
+    importInto(partial, { files: [STOCKS, FUNDS, TX] });
+    expect(partial.assets).toMatchObject({ gainReviewMonth: '2026-08', gainReviewAmount: 5000 });
+    const unknown = waiting();
+    importInto(unknown, { files: [FUNDS] });
+    expect(unknown.assets).toMatchObject({ gainReviewMonth: '2026-08', gainReviewAmount: 5000 });
   });
 
   it('securities moved in without a value: net deposits unknown, dividends still shown', () => {

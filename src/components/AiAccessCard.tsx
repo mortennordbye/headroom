@@ -54,7 +54,7 @@ export function AiAccessCard() {
 
   return (
     <Card padding="lg" className="md:col-span-12" data-tour="settings-ai-access">
-      <SectionLabel icon={<Plug />}>{s.title}</SectionLabel>
+      <SectionLabel as="h2" icon={<Plug />}>{s.title}</SectionLabel>
       <p className="mt-1 mb-4 text-[13px] max-w-3xl" style={{ color: 'var(--text-3)' }}>
         {s.desc}
       </p>

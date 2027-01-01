@@ -9,18 +9,26 @@ import {
   subMonths
 } from 'date-fns';
 import { calcRecommendations, planMonthlySavingFor, typicalIncome } from '../lib/calculations';
-import { savingsContributionTotal, savingsBase, resolveSavingsAmounts, resolveSavingsForMonth, savingsForMonth } from '../lib/savingsRate';
+import { savingsSplit, type SavingsSplit, savingsContributionTotal, savingsBase, resolveSavingsAmounts, resolveSavingsForMonth, savingsForMonth } from '../lib/savingsRate';
 import { planPaydownTotal, type SavingsAllocation } from '../lib/savingsAllocation';
-import type { ConservativeReason } from '../lib/calculations';
+import type { ConservativeReason, LoanType } from '../lib/calculations';
+import type { PastRate, PriorLoanInterest } from '../lib/rateHistory';
 import { computeEquityBreakdown } from '../lib/equity';
-import { rewriteSnapshotCoOwners } from '../lib/ownership';
+import { ownershipShares, rewriteSnapshotCoOwners } from '../lib/ownership';
+import {
+  fillHistory as filledHistory, historyGaps as findHistoryGaps, totalsAfterDeductions,
+  type HistoryFill, type HistoryGaps, type HistoryStores, type TotalDeductions,
+} from '../lib/historyGaps';
+import { movedFollowers, type MovePlan } from '../lib/move';
 import type { TaxCard } from '../lib/forskuddstrekk';
 import type { SkatteetatenData } from '../lib/skatteetaten/model';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
 import { EMPTY_REMINDERS, normalizeSetting, type RemindersState, type ReminderId, type ReminderSetting } from '../lib/reminders';
 import { EMPTY_COMPANIES, withCompaniesSummary, type CompaniesState, type CompaniesSummary } from '../lib/companies';
 import { dividendNetByMonth } from '../lib/companyDividends';
+import { importAnswersGainReview } from '../lib/gainReview';
 import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
+import { depositsAfterImport, portfolioAccountFields, type PortfolioAccountType } from '../lib/holdings/askRoom';
 import { holidayPayYear, type FeriepengerConfig, type HolidayPayYear } from '../lib/feriepenger';
 import { calcBsuTaxCredit } from '../lib/bsu';
 import type { SecondHomeScenario, BoligAssumptions } from '../lib/secondHome';
@@ -36,34 +44,38 @@ import { autoCategorizeRows, type CategoryRule } from '../lib/categorize';
 import { syncCardBalances } from '../lib/cardBills';
 import type { LabelRule } from '../lib/labelRules';
 import { excludedTransferIds, type TransferRule } from '../lib/transferRules';
-import { isOneOff, isOutlay, withoutOneOffs, type TransactionSegment } from '../lib/segments';
+import { isOneOff, withoutOneOffs, type TransactionSegment } from '../lib/segments';
 import type { PayslipReimbursement } from '../lib/payslip/types';
-import { applyOutlayRule, clearOutlaySegment, outlayAdjustedIncomes, withPayslipIncomes, outlayBackApplySince, outlayRuleTargets, type OutlayRefund, type OutlayRule } from '../lib/outlays';
+import { applyOutlayRule, clearOutlaySegment, outlayAdjustedIncomes, withPayslipIncomes, outlayBackApplySince, outlayRuleTargets, withoutOutlays, type OutlayRefund, type OutlayRule } from '../lib/outlays';
 import type { CategoryKey } from '../lib/categories';
 import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, discretionarySpendFromReconciliation, envelopeCarryIn, type Reconciliation } from '../lib/envelopes';
 import { fixedExpensesForMonth, recordedFixedExpenses } from '../lib/snapshots';
 import { touchPaths, untouchPaths, pruneTouched, type Touched } from '../lib/provenance';
 import { lastNMonthKeys, currentMonthKey, addMonthsKey, yearOf } from '../lib/date';
+import { isDialogOpen, onDialogsClosed } from '../lib/openDialogs';
 import { migrateMortgageBalance, migrateImportedMortgage } from '../lib/mortgageSlices';
-import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, type CurrentMortgage } from '../lib/existingMortgage';
+import { currentMortgage, fullYearMortgageInterest as fullYearInterestOf, mortgageInterestByYear, type CurrentMortgage } from '../lib/existingMortgage';
+import { interestSplitOf, spouseWealthOf, type InterestSplit } from '../lib/spouse';
+import type { SpouseWealth } from '../lib/norwegianTax';
 import { withNotifiedRate } from '../lib/notifiedRate';
 import { grossFromNetAnnual } from '../lib/grossFromNet';
 import {
-  computeAutomationPostings, recordDepartedPaydowns, pruneDepartedPaydowns, type PaydownStamp,
+  computeAutomationPostings, followersAfterLoanChange, recordDepartedPaydowns, pruneDepartedPaydowns, type PaydownStamp,
   monthlyPaydownPrincipal, type AutomationRule, type AutomationState, type ResolvedPosting,
 } from '../lib/automation';
 import {
-  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPosting, postToAssets, postsMortgage, postToPension,
+  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupsToAsk, answerCatchup as resolveCatchup, postToAssets, postToHomeowner, postToPension,
   postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue,
-  liveBalanceSnapshot as buildLiveBalanceSnapshot, type PendingCatchup,
+  liveBalanceSnapshot as buildLiveBalanceSnapshot, type CatchupAnswers, type PendingCatchup,
 } from '../lib/automationPlan';
-import { cardYearMeanNet, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
+import { cardYearMeanNet, netMonthlyIncome, projectionNetMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
+import { otpPayBasis } from '../lib/pension';
 import { stampLoadedPension, pensionAfterJobRemoved, pensionBeforePayChange, rebaseImportedJobLink, type OtpPostedRecord } from '../lib/pensionAccrual';
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
-import { accountGroupLabel, accountGroupKey } from '../lib/account';
+import { accountGroupLabel, accountGroupKey, withAccountOf } from '../lib/account';
 import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
 import { dedupeBankTransactions, evictSupersededPending, dropMixedFormatTwins, addDeletedBankTombstones, forgetRestoredBankRows } from '../lib/bankDedup';
-import { activeJobBreakdown, jobGrossFor, splitJobRows } from '../lib/salary';
+import { activeJobBreakdown, jobExtraPay, jobGrossFor, splitJobRows } from '../lib/salary';
 import { stableStringify } from '../lib/stableStringify';
 import { mergeBlob } from '../lib/mergeBlob';
 import { sanitizePayload } from '../lib/sanitizePayload';
@@ -81,11 +93,12 @@ import {
 import {
   applyPersistedFields,
   derivePayload,
-  type PayloadSetters,
+  type PayloadSetters, EXAMPLE_INCOME,
 } from '../lib/payloadRegistry';
 import { DEFAULT_FORECAST_ASSUMPTIONS, type ForecastAssumptions } from '../lib/forecastProjection';
 import { intlLocale } from '../i18n/locale';
 import { formatMoney } from '../lib/format';
+import type { ForeignPension } from '../lib/foreignPension';
 import { comparableThroughDay } from '../lib/categoryStats';
 import { IS_DESKTOP } from '../lib/platform';
 import { isServerReplacing, registerSaveSettle, reloadApp, settleSaves as settleSavesBeforeReload } from '../lib/appReload';
@@ -146,6 +159,10 @@ export interface FixedExpense {
   /** Mortgage destination with co-owners: whether `amount` is the whole joint
    *  instalment or the user's share of it. Absent = 'whole'. */
   mortgagePaymentScope?: 'whole' | 'myShare';
+  /** The expense follows a serial loan: `amount` is the payment of the month
+   *  (principal, interest and the mortgage's fee), which the monthly posting works
+   *  out and writes. Absent = a fixed amount. No effect on an annuity loan. */
+  followsLoan?: boolean;
   /**
    * Pause this expense's automation without losing its destination config: the
    * expense keeps its budget line, but stops moving the balance. Resuming
@@ -266,6 +283,8 @@ export interface Debt {
   balance: number;      // current outstanding principal
   rate: number;         // annual nominal interest rate, %
   minPayment: number;   // normal monthly payment
+  /** The rates before `rate`, as on the mortgage. A caught-up payment uses the rate of its month. */
+  rateHistory?: PastRate[];
   /**
    * The payment was never entered: loading filled an absent or unparseable
    * `minPayment` with 0 (see `sanitizePayload`). The 0 then stands in for an
@@ -306,6 +325,9 @@ export interface Debt {
    * debt the payment goes on as normal. Not used on a revolving line.
    */
   interestFreeUntil?: string;
+  /** 'serial': the same principal each month, so the payment falls;
+   *  `minPayment` is then the payment now. Absent = annuity. */
+  loanType?: LoanType;
   /**
    * The rate was not known when the debt was entered, so its `rate` (often 0)
    * is a placeholder. With `interestFreeUntil` it is the rate after the period
@@ -319,6 +341,14 @@ export interface DailyTransaction {
   date: string; // ISO string
   description: string;
   amount: number;
+  /**
+   * On a bank row in another currency: the amount and currency (ISO 4217) the
+   * bank sent. `amount` is then the kroner it was converted to when it was first
+   * stored. Set by bank sync. Absent on rows in kroner, manual rows, and rows
+   * from before the currency was stored (their `amount` was never converted).
+   */
+  originalAmount?: number;
+  originalCurrency?: string;
   category?: string;
   /**
    * Whether this row is money out ('expense') or money in ('income'). Income is
@@ -342,8 +372,9 @@ export interface DailyTransaction {
   /**
    * Account numbers from bank sync (an IBAN, a BBAN, or another identifier the
    * bank uses): this row's own account, and the other party's. Used to spot moves between the user's own
-   * accounts (src/lib/transfers.ts). Absent on manual rows, legacy rows, and
-   * when the bank doesn't share them.
+   * accounts (src/lib/transfers.ts). Absent on legacy rows, and when the bank doesn't
+   * share them. A manual row has only the other party's, when the user gave it: it
+   * matches the row to the saving with that number (src/lib/savingsMatch.ts).
    */
   accountNumber?: string;
   counterpartyAccountNumber?: string;
@@ -366,6 +397,12 @@ export interface DailyTransaction {
    */
   pending?: boolean;
   /**
+   * On a booked bank row: the id of the pending row it replaced, or '' when it had
+   * none, so it never hides a later equal payment (`evictSupersededPending`).
+   * Absent on rows from before it was stored.
+   */
+  replacedPending?: string;
+  /**
    * The user's override for how this row counts (src/lib/segments.ts):
    * 'transfer' = own-account move, 'oneOff' = spending outside the normal month,
    * 'outlay' = paid for the employer and paid back (on income: the refund),
@@ -374,7 +411,7 @@ export interface DailyTransaction {
    */
   segment?: TransactionSegment;
   /**
-   * On an outlay: the month it was refunded and where that mark came from
+   * On an outlay: the month it was refunded, how much, and where that mark came from
    * (src/lib/outlays.ts). Absent = still open. Carried across bank re-sync.
    */
   outlayRefund?: OutlayRefund;
@@ -428,6 +465,9 @@ export interface CoOwner {
   ownershipPct: number;
   /** 0-100 of the joint loan, as in the tax return. Absent = follows ownershipPct. */
   debtSharePct?: number;
+  /** The user's spouse: only their part of the loan can be shared for the
+   *  interest deduction (src/lib/spouse.ts). Only ever true or absent. */
+  spouse?: true;
   /** 'YYYY-MM' first month as co-owner. Absent = always. */
   since?: string;
   /** 'YYYY-MM' last month as co-owner (sold their share / moved out). */
@@ -443,6 +483,17 @@ export interface Assets {
    * before latent tax; never deepens a loss. 0 = not tracked.
    */
   shieldingDeduction: number;
+  /** The kind of account the portfolio is in, typed in by the user. Used only
+   *  where a holdings import does not know it (src/lib/holdings/askRoom.ts).
+   *  Absent = not entered. */
+  portfolioAccountType?: PortfolioAccountType;
+  /** Deposits left on the aksjesparekonto (deposits less withdrawals), kr, typed
+   *  in by the user; automatic transfers into the portfolio add to it. Absent =
+   *  not entered, never 0. */
+  portfolioDeposits?: number;
+  /** YYYY-MM-DD the deposits were typed in, to tell which is newer: they or an
+   *  import. Only together with `portfolioDeposits`. */
+  portfolioDepositsAsOf?: string;
   taxRate: number;
   bsu: number;
   bsuAnnualContribution: number;       // planned BSU deposit this year (drives the 10% tax credit)
@@ -503,6 +554,12 @@ export interface Pension {
    *  (§ 5-5 første ledd) unless the plan leaves it out, but this is off by default
    *  so turning it on is the user's call and no saved figure changes on its own. */
   otpIncludesOvertime: boolean;
+  /** False = the scheme leaves on-call pay out of the OTP base, as a plan may for
+   *  varying supplements (§ 5-5 annet ledd a). Absent = it counts. */
+  otpIncludesOnCall?: boolean;
+  /** The plan takes the contribution on last year's pay (§ 5-5 annet ledd b)
+   *  instead of the contribution year's. Absent = off. See `otpPayBasis`. */
+  otpUsesLastYearPay?: boolean;
   /** The job whose employer runs the scheme: only its bonuses and overtime count.
    *  Unset = every job's. */
   otpJobId?: string;
@@ -510,6 +567,8 @@ export interface Pension {
   /** Pensjonskapitalbevis (paid-up OTP from earlier jobs) in kr. Grows with the
    *  OTP rate, takes no contributions, and is paid out with the OTP. Absent = 0. */
   pkbBalance?: number;
+  /** Pension earned in another country (src/lib/foreignPension.ts). Absent = none. */
+  foreignPensions?: ForeignPension[];
   ipsAnnualContribution: number;       // kr/year (deduction cap per year: ipsMaxDeduction)
   ipsGrowthRate: number;               // annual return % (default 7%)
   birthYear: number;                   // 0 = unset
@@ -556,6 +615,8 @@ export interface LoanData {
   betingetLaan: number;
   kjoepesum: number;
   gyldigTil: string;
+  /** Absent = annuity. */
+  loanType?: LoanType;
 }
 
 
@@ -579,6 +640,17 @@ export interface HomeownerData {
   accountLabel?: string;
   /** Loan origination month 'YYYY-MM' — anchors payoff date and elapsed/remaining. */
   startDate?: string;
+  /** Month 'YYYY-MM' a completed move put this loan in place of the old home's
+   *  (move.ts). Absent = no move recorded; the paydown history reads it. */
+  loanSince?: string;
+  /** The year of a completed move: what the user can deduct of the interest on
+   *  the old home's loan. Absent = not known. Read through src/lib/rateHistory.ts. */
+  priorLoanInterest?: PriorLoanInterest;
+  /** 'serial' = the same principal each month (serielån). Absent = annuity. */
+  loanType?: LoanType;
+  /** The rates before `rente`, each with the last month it applied, oldest
+   *  first. Read through src/lib/rateHistory.ts. */
+  rateHistory?: PastRate[];
   /** Notified upcoming nominal rate ("Varslet nominell rente"). From its month on
    *  it is the current rate: read the live slice through notifiedRate.ts. */
   notifiedRate?: number;
@@ -633,6 +705,8 @@ export interface JobEntry {
   role: string;
   contractedHoursPerWeek: number; // e.g. 37.5
   onCallAnnual?: number | null;   // extra gross income per year from on-call rotation
+  billingRate?: number;           // kr per hour the client pays (ex. VAT): fills in the rate of a new billed-hours row
+  commissionPct?: number;         // commission as % of what is invoiced: works out a commission amount
   notes?: string;
 }
 
@@ -664,7 +738,7 @@ export function calcActiveGrossAnnual(
   return activeJobBreakdown(salaries, jobs, monthKey).reduce((sum, c) => sum + c.gross, 0);
 }
 
-export type BonusType = 'annual' | 'performance' | 'signing' | 'certification' | 'holiday_pay' | 'profit_share' | 'other';
+export type BonusType = 'annual' | 'performance' | 'signing' | 'certification' | 'holiday_pay' | 'profit_share' | 'commission' | 'other';
 
 export interface BonusEntry {
   id: string;
@@ -673,6 +747,7 @@ export interface BonusEntry {
   type: BonusType;
   jobId?: string;                 // optional FK to JobEntry — undefined = unassigned
   includeInBudget?: boolean;      // count this gross toward the month's budget income
+  holidayPay?: boolean;           // gives holiday pay (feriepenger); undefined = yes for a commission, no for the rest
   notes?: string;
 }
 
@@ -694,6 +769,17 @@ export interface HoursSnapshot {
   notes?: string;
 }
 
+/** Hours billed to a client in one month. A job can have several rows in a month
+ *  (one per client). The rate is the row's own, so a new job rate leaves past months alone. */
+export interface BilledHoursEntry {
+  id: string;
+  jobId: string;                  // FK to JobEntry
+  periodMonth: string;            // 'YYYY-MM' the hours were worked
+  hours: number;
+  rate: number;                   // kr per hour, ex. VAT
+  notes?: string;
+}
+
 /**
  * A payslip's actual figures for one month, imported from a PDF and stored
  * per month (keyed 'YYYY-MM') to give the budget real numbers instead of
@@ -712,6 +798,8 @@ export interface MonthlyPayslip {
    * read); then the budget falls back to the outlays refunded in the month.
    */
   reimbursements?: PayslipReimbursement[];
+  /** The slip's own pay date ('YYYY-MM-DD'), when the import read one. */
+  payDate?: string;
 }
 
 export interface InflationPoint {
@@ -939,7 +1027,14 @@ interface FinanceDataContextType {
   payslips: Record<string, MonthlyPayslip>;
   setPayslip: (monthKey: string, data: MonthlyPayslip) => void;
   removePayslip: (monthKey: string) => void;
+  /** The recorded totals, less what the user said to take out of them (`fillHistory`). */
   netWorthHistory: Record<string, number>;
+  /** The history as stored, for the fill dialog (src/lib/historyGaps.ts). */
+  historyStores: HistoryStores;
+  /** Past months whose net worth lacks debt or an own share: not for comparisons. */
+  historyGaps: HistoryGaps;
+  /** Fill in the debts, or correct the totals, of a range of past months. */
+  fillHistory: (fill: HistoryFill) => void;
   balanceSnapshots: Record<string, BalanceSnapshot>;
   /** Today's balances in snapshot shape — the record the capture effect stores,
    *  and the base a projected future month grows forward from. */
@@ -1002,6 +1097,8 @@ interface FinanceDataContextType {
   updateAsset: (key: NumericAssetKey, value: number) => void;
   /** Set the BSU deposit total, or clear it (undefined) to fall back to the balance. */
   setBsuTotalDeposited: (value: number | undefined) => void;
+  /** Set the portfolio's account type and deposits left; undefined = not entered. */
+  setPortfolioAccount: (type: PortfolioAccountType | undefined, deposits: number | undefined) => void;
   /** Mark the BSU as used (balance to 0, flag on), or undo it (flag off; the balance stays). */
   setBsuUsed: (used: boolean) => void;
   addSavingsAccount: (name: string, balance: number) => void;
@@ -1019,13 +1116,15 @@ interface FinanceDataContextType {
   housingMode: HousingMode;
   setHousingMode: (mode: HousingMode) => void;
   homeowner: HomeownerData;
-  updateHomeowner: (key: keyof HomeownerData, value: number | string) => void;
+  updateHomeowner: (key: keyof HomeownerData, value: number | string | PastRate[] | PriorLoanInterest | undefined) => void;
   transition: TransitionData;
   updateTransition: (key: keyof TransitionData, value: number) => void;
   residences: Residence[];
   addResidence: (entry: Omit<Residence, 'id'>) => string;
   updateResidence: (id: string, patch: Partial<Omit<Residence, 'id'>>) => void;
   removeResidence: (id: string) => void;
+  /** Write a completed move the user has confirmed (planMove in move.ts). */
+  completeMove: (plan: MovePlan) => void;
   secondHomeScenarios: SecondHomeScenario[];
   addSecondHomeScenario: (entry: Omit<SecondHomeScenario, 'id'>) => string;
   updateSecondHomeScenario: (id: string, patch: Partial<Omit<SecondHomeScenario, 'id'>>) => void;
@@ -1053,6 +1152,10 @@ interface FinanceDataContextType {
   addHoursSnapshot: (entry: Omit<HoursSnapshot, 'id'>) => void;
   updateHoursSnapshot: (id: string, patch: Partial<Omit<HoursSnapshot, 'id'>>) => void;
   removeHoursSnapshot: (id: string) => void;
+  billedHours: BilledHoursEntry[];
+  addBilledHours: (entry: Omit<BilledHoursEntry, 'id'>) => void;
+  updateBilledHours: (id: string, patch: Partial<Omit<BilledHoursEntry, 'id'>>) => void;
+  removeBilledHours: (id: string) => void;
   goals: Goal[];
   addGoal: (g: Omit<Goal, 'id'>) => void;
   updateGoal: (id: string, patch: Partial<Omit<Goal, 'id'>>) => void;
@@ -1123,10 +1226,11 @@ interface FinanceDataContextType {
 }
 
 interface FinanceDerivedContextType {
+  /** Today's date ('YYYY-MM-DD'), renewed in a window left open. */
+  today: string;
   derivedMonthlyIncome: number;
   grossAnnualIncome: number;
   isMonthlyIncomeOverridden: boolean;
-  prevMonthIncome: number;
   prevMonthSpending: number;
   /** This month's discretionary spend, transfer-netted — pair with prevMonthSpending. */
   currentMonthSpending: number;
@@ -1157,6 +1261,8 @@ interface FinanceDerivedContextType {
   currentPlanMonthlySaving: number;
   /** `planMonthlySaving` for views that multiply it by 12: a skattekort month uses the card year's mean income. */
   projectionMonthlySaving: number;
+  /** Where `projectionMonthlySaving` goes, on the same income (the forecast's wealth tax). */
+  projectionSavingsSplit: SavingsSplit;
   /** The plan's transfers for the selected month, ignoring a one-month
    *  adjustment. Equals `savingsContributions` when the month isn't adjusted. */
   planSavingsContributions: number;
@@ -1178,7 +1284,15 @@ interface FinanceDerivedContextType {
    *  its balance, rate and term for every projection. A first buyer's Assets
    *  debt is held flat (`amortises: false`). */
   currentMortgage: CurrentMortgage;
-  annualMortgageInterest: number;
+  /** The rentefradrag base: the interest on the user's part of the mortgage, or
+   *  the part of the couple's a married user chose (`interestSplit`), in a calendar year. */
+  mortgageInterestFor: (year: number) => number;
+  /** The same for a normal year from now: for a projection, or a month × 12. */
+  fullYearMortgageInterest: number;
+  /** The spouses' interest split; null = none chosen, or single. */
+  interestSplit: InterestSplit | null;
+  /** The spouse in the wealth tax; undefined = single. */
+  spouseWealth: SpouseWealth | undefined;
   /** The year's BSU tax credit (10%, under-34, non-homeowner); 0 when not eligible. */
   bsuTaxCredit: number;
   /** Holiday pay for an income year split per job (`holidayPayYear`); null outside Norway. */
@@ -1188,7 +1302,6 @@ interface FinanceDerivedContextType {
   /** The June/December shaping of the charts' estimated months for the viewed
    *  month (`seasonalShape`); null outside Norway. */
   seasonalIncomeShape: FeriepengerConfig | null;
-  totalResidual: number;
   /** Everything that leaves free-to-spend every month: the fixed expenses PLUS
    *  the savings transfers. Savings are not consumption, but they do leave the
    *  account, so the budget still has to reserve them. */
@@ -1211,7 +1324,6 @@ interface FinanceDerivedContextType {
    *  live config — Budget shows a "recorded" vs "not recorded" cue accordingly. */
   fixedExpensesFromSnapshot: boolean;
   monthlyBudget: number;
-  dailyBudget: number;
   dailyData: DailyDataEntry[];
   reconciliation: Reconciliation;
   totalEquity: number;
@@ -1236,8 +1348,10 @@ export interface BalanceSnapshot {
   housingMode: HousingMode;
   /** Non-mortgage debts as of that month. Absent on snapshots recorded before
    *  debt historization — those months render equity-only, matching what
-   *  `netWorthHistory` recorded at the time. */
+   *  `netWorthHistory` recorded at the time (see `historyGaps`). */
   debts?: Debt[];
+  /** `debts` were filled in later as an estimate, not recorded that month. */
+  debtsEstimated?: boolean;
   /** Snapshot shape version. Absent = v1 (pre-completeness; only the fields
    *  above). v2 adds the optional fields below; v3 splits the savings out of
    *  `fixedExpenses` into their own array. New fields stay optional and guarded
@@ -1275,9 +1389,14 @@ export interface DeletedBankTombstone {
   date: string;
   amount: number;
   account?: string;
+  /** Finds the account again when its key changed. Absent on older tombstones. */
+  accountNumber?: string;
   description: string;
   kind?: 'income' | 'expense';
   pending?: boolean;
+  /** On a row in another currency: what the bank sent, which rows are matched on. */
+  originalAmount?: number;
+  originalCurrency?: string;
 }
 
 export interface ExportPayload {
@@ -1306,6 +1425,8 @@ export interface ExportPayload {
   monthlyIncomes?: Record<string, number>;
   payslips?: Record<string, MonthlyPayslip>;
   netWorthHistory?: Record<string, number>;
+  /** What the user said to take out of a month's recorded total, kr. */
+  netWorthHistoryDeductions?: Record<string, TotalDeductions>;
   balanceSnapshots?: Record<string, BalanceSnapshot>;
   housingMode?: HousingMode;
   homeowner?: HomeownerData;
@@ -1330,6 +1451,7 @@ export interface ExportPayload {
   bonuses?: BonusEntry[];
   overtime?: OvertimeEntry[];
   hoursSnapshots?: HoursSnapshot[];
+  billedHours?: BilledHoursEntry[];
   goals?: Goal[];
   savingsAllocations?: SavingsAllocation[];
   region?: Region;
@@ -1450,11 +1572,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [projectionIncludeGrowth, setProjectionIncludeGrowth] = useState(false);
   const [touched, setTouched] = useState<Touched>({});
 
-  const [income, setIncome] = useState<number>(55000);
+  const [income, setIncome] = useState<number>(EXAMPLE_INCOME);
   const [monthlyIncomes, setMonthlyIncomes] = useState<Record<string, number>>({});
   const [savingsMonthOverrides, setSavingsMonthOverrides] = useState<Record<string, number>>({});
   const [payslips, setPayslips] = useState<Record<string, MonthlyPayslip>>({});
   const [netWorthHistory, setNetWorthHistory] = useState<Record<string, number>>({});
+  const [netWorthHistoryDeductions, setNetWorthHistoryDeductions] = useState<Record<string, TotalDeductions>>({});
   const [balanceSnapshots, setBalanceSnapshots] = useState<Record<string, BalanceSnapshot>>({});
   const [savingsTargetPercent, setSavingsTargetPercent] = useState<number>(DEFAULT_SAVINGS_TARGET_PCT);
   const [fixedExpenses, setFixedExpenses] = useState<FixedExpense[]>(DEFAULT_FIXED_EXPENSES);
@@ -1501,6 +1624,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [bonuses, setBonuses] = useState<BonusEntry[]>([]);
   const [overtime, setOvertime] = useState<OvertimeEntry[]>([]);
   const [hoursSnapshots, setHoursSnapshots] = useState<HoursSnapshot[]>([]);
+  const [billedHours, setBilledHours] = useState<BilledHoursEntry[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [savingsAllocations, setSavingsAllocations] = useState<SavingsAllocation[]>([]);
   const [inflation, setInflation] = useState<InflationPoint[]>([]);
@@ -1597,11 +1721,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // Exposed setter that records soft-deletes: when a bank-imported (eb-) row is
   // removed, remember its id in `deletedBankIds` so the server won't re-add it on
   // the next sync/reconcile, and forget it again when the row comes back (undo).
-  // Edits (row still present) are unaffected.
-  const setDailyTransactionsTracked = useCallback((val: DailyTransaction[]) => {
+  // Edits (row still present) are unaffected. With `bySync` a bank sync removed the
+  // rows, not the user: a pending one is then not recorded, because the payment can
+  // still book under the same id. A booked one is the twin of another row, and stays
+  // away also when the user later changes or deletes that row.
+  const setDailyTransactionsTracked = useCallback((val: DailyTransaction[], bySync = false) => {
     const nextIds = new Set(val.map((t) => t.id));
     const removedEb = dailyTransactions
-      .filter((t) => typeof t.id === 'string' && t.id.startsWith('eb-') && !nextIds.has(t.id));
+      .filter((t) => typeof t.id === 'string' && t.id.startsWith('eb-') && !nextIds.has(t.id) && !(bySync && t.pending));
     if (removedEb.length) {
       setDeletedBankIds((ids) => Array.from(new Set([...ids, ...removedEb.map((t) => t.id)])));
       setDeletedBankTombstones((prev) => addDeletedBankTombstones(prev, removedEb));
@@ -1649,22 +1776,22 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // The field literal is projected through the registry (`derivePayload`), so its
   // key type is `BuiltPayload` — omitting any persisted field FAILS TO COMPILE.
   const buildPayload = useCallback((): ExportPayload => derivePayload(PAYLOAD_REGISTRY, {
-    income, monthlyIncomes, payslips, netWorthHistory, balanceSnapshots, fixedExpenses, savings,
+    income, monthlyIncomes, payslips, netWorthHistory, netWorthHistoryDeductions, balanceSnapshots, fixedExpenses, savings,
     dailyTransactions, deletedBankIds, deletedBankTombstones, accountLabels, categoryRules, labelRules, transferRules, outlayRules, categoryBudgets, debts, assets, loan, pension, recurringTemplates,
     housingMode, homeowner, transition, residences, secondHomeScenarios, boligAssumptions, lang,
     savingsTargetPercent, growthReturnRate, forecastAssumptions, houseGrowthRate, cashGrowthRate, cryptoGrowthRate,
     displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate,
-    jobs, salaries, bonuses, overtime, hoursSnapshots, goals, savingsAllocations,
+    jobs, salaries, bonuses, overtime, hoursSnapshots, billedHours, goals, savingsAllocations,
     region, customTaxRatePct, taxCard, skatteetaten, employerCostConfig, billingConfig, companyModel, holdings, companies, hiddenNavItems, onboardingCompleted,
     assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, reminders, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
     dismissedLinkSuggestions, dismissedRecurringSuggestions, transferHintDismissed, automationEnabled,
     projectionIncludeGrowth, touched,
-  }), [income, monthlyIncomes, payslips, netWorthHistory, balanceSnapshots, fixedExpenses, savings,
+  }), [income, monthlyIncomes, payslips, netWorthHistory, netWorthHistoryDeductions, balanceSnapshots, fixedExpenses, savings,
     dailyTransactions, deletedBankIds, deletedBankTombstones, accountLabels, categoryRules, labelRules, transferRules, outlayRules, categoryBudgets, debts, assets, loan, pension, recurringTemplates,
     housingMode, homeowner, transition, residences, secondHomeScenarios, boligAssumptions, lang, savingsTargetPercent, growthReturnRate, forecastAssumptions,
     houseGrowthRate, cashGrowthRate, cryptoGrowthRate, displayCurrency, nokToUsd,
-    customCurrencyCode, customCurrencyRate, jobs, salaries, bonuses, overtime, hoursSnapshots,
+    customCurrencyCode, customCurrencyRate, jobs, salaries, bonuses, overtime, hoursSnapshots, billedHours,
     goals, savingsAllocations, region, customTaxRatePct, taxCard, skatteetaten, employerCostConfig, billingConfig, companyModel, holdings, companies, hiddenNavItems, onboardingCompleted,
     assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, reminders, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
@@ -1690,7 +1817,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     // until it's wired). `currentMonth` is view state and is in neither map.
     const setters: PayloadSetters = {
       income: setIncome, monthlyIncomes: setMonthlyIncomes, payslips: setPayslips,
-      netWorthHistory: setNetWorthHistory, balanceSnapshots: setBalanceSnapshots,
+      netWorthHistory: setNetWorthHistory, netWorthHistoryDeductions: setNetWorthHistoryDeductions, balanceSnapshots: setBalanceSnapshots,
       fixedExpenses: setFixedExpenses, savings: setSavings, dailyTransactions: setDailyTransactions,
       deletedBankIds: setDeletedBankIds, deletedBankTombstones: setDeletedBankTombstones, accountLabels: setAccountLabels, categoryRules: setCategoryRules,
       labelRules: setLabelRules, transferRules: setTransferRules, outlayRules: setOutlayRules, categoryBudgets: setCategoryBudgets, debts: setDebts, assets: setAssets,
@@ -1702,7 +1829,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       houseGrowthRate: setHouseGrowthRate, cashGrowthRate: setCashGrowthRate, cryptoGrowthRate: setCryptoGrowthRate,
       displayCurrency: setDisplayCurrency, nokToUsd: setNokToUsdState, customCurrencyCode: setCustomCurrencyCode,
       customCurrencyRate: setCustomCurrencyRate, jobs: setJobs, salaries: setSalaries, bonuses: setBonuses,
-      overtime: setOvertime, hoursSnapshots: setHoursSnapshots, goals: setGoals,
+      overtime: setOvertime, hoursSnapshots: setHoursSnapshots, billedHours: setBilledHours, goals: setGoals,
       savingsAllocations: setSavingsAllocations, region: setRegion,
       customTaxRatePct: setCustomTaxRatePct, taxCard: setTaxCard, skatteetaten: setSkatteetaten, employerCostConfig: setEmployerCostConfig,
       billingConfig: setBillingConfig, companyModel: setCompanyModel, holdings: setHoldings, companies: setCompanies, hiddenNavItems: setHiddenNavItems,
@@ -2226,10 +2353,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const pullIfNewer = useCallback(async (notify: boolean) => {
     const busy = () => !loaded.current || demoModeRef.current || !!inFlight.current || unanswered.current.length > 0 || hasUnsavedEdits();
     if (busy()) return;
+    // A request that never answers must not hold back a new month's work for good.
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(),
+      SAVE_TIMEOUT_MS + ((lastSyncedRef.current?.length ?? 0) / 1_048_576) * SAVE_TIMEOUT_PER_MIB_MS);
     try {
-      const head = await fetch('/api/data', { method: 'HEAD' });
+      const head = await fetch('/api/data', { method: 'HEAD', signal: timeout.signal });
       if (!head.ok || Number(head.headers.get('X-Data-Rev') ?? 0) <= revRef.current) return;
-      const r = await fetch('/api/data');
+      const r = await fetch('/api/data', { signal: timeout.signal });
       if (!r.ok) return;
       const serverRev = Number(r.headers.get('X-Data-Rev') ?? 0);
       if (serverRev > revRef.current && !busy()) {
@@ -2246,30 +2377,45 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           setDataReloaded(true);
         }
       }
-    } catch { /* offline — ignore */ }
+    } catch { /* offline or no answer: ignore */ } finally { clearTimeout(timer); }
   }, [applyPayload, hasUnsavedEdits]);
+
+  // Today's date and the real month. A tab left open into a new month runs that
+  // month's work when it is looked at, so a question is asked before anything it
+  // counts on is edited.
+  const [today, setToday] = useState(() => format(new Date(), 'yyyy-MM-dd'));
+  const realMonth = today.slice(0, 7);
+  const pulling = useRef(0);
 
   // Pull the latest before this window can autosave stale data over a newer
   // write (another tab or device, the bank sync, the server's morning monthly
   // work): when a backgrounded tab becomes visible or the window gets focus
   // (banner), and every few minutes while it stays visible (silent, since
   // nothing local is lost: an always-visible desktop window never fires the
-  // other two).
+  // other two). A new month's work runs after that, on the data another client
+  // or the server may have posted already, and never under an open dialog: it
+  // waits until the dialog closes.
   useEffect(() => {
-    const refetchIfNewer = (notify: boolean) => {
+    const refetchIfNewer = async (notify: boolean) => {
       if (document.visibilityState !== 'visible') return;
-      void pullIfNewer(notify);
+      pulling.current++;
+      await pullIfNewer(notify);
+      pulling.current--;
+      if (pulling.current === 0 && !isDialogOpen()) setToday(format(new Date(), 'yyyy-MM-dd'));
     };
-    const onShow = () => { refetchIfNewer(true); };
+    const onShow = () => { void refetchIfNewer(true); };
     document.addEventListener('visibilitychange', onShow);
     window.addEventListener('focus', onShow);
-    const timer = setInterval(() => { refetchIfNewer(false); }, REV_CHECK_MS);
+    const timer = setInterval(() => { void refetchIfNewer(false); }, REV_CHECK_MS);
+    // Only for a month that waited: closing a dialog is no reason to ask the server.
+    const unsubscribe = onDialogsClosed(() => { if (currentMonthKey() !== realMonth) void refetchIfNewer(false); });
     return () => {
       document.removeEventListener('visibilitychange', onShow);
       window.removeEventListener('focus', onShow);
       clearInterval(timer);
+      unsubscribe();
     };
-  }, [pullIfNewer]);
+  }, [pullIfNewer, realMonth]);
 
   // Manual retry from the banner.
   const retrySave = useCallback(() => { saveRetries.current = 0; pumpSave(); }, [pumpSave]);
@@ -2342,7 +2488,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const monthKey = format(currentMonth, 'yyyy-MM');
   const prevMonthKey = format(subMonths(currentMonth, 1), 'yyyy-MM');
-  const prevMonthIncome = budgetMonthlyIncomes[prevMonthKey] ?? 0;
 
 
   // The homeowner slice as of today: a notified rate whose month has come is the
@@ -2357,16 +2502,26 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // (homeowner rate and term, also while transitioning), a first buyer's Assets
   // debt held flat. Every projection and the rentefradrag read it.
   const currentMortgageNow = useMemo(
-    () => currentMortgage(housingMode, assets, homeowner, transition, currentMonthKey()),
-    [housingMode, assets, homeowner, transition],
+    () => currentMortgage(housingMode, assets, homeowner, transition, currentMonthKey(), balanceSnapshots),
+    [housingMode, assets, homeowner, transition, balanceSnapshots],
   );
 
-  // Year-one mortgage interest (rentefradrag): reduces alminnelig inntekt at 22%,
-  // so it's fed into every income-tax calc as an interest deduction.
-  const annualMortgageInterest = useMemo(
-    () => yearOneMortgageInterest(currentMortgageNow),
-    [currentMortgageNow],
+  // The mortgage interest (rentefradrag) reduces alminnelig inntekt at 22%, so it's
+  // fed into every income-tax calc as an interest deduction: a month's tax with the
+  // interest of its own year, a yearly projection with that of a normal year.
+  const interestSplit = useMemo(
+    () => interestSplitOf(profile, region, assets, currentMonthKey()),
+    [profile, region, assets],
   );
+  const mortgageInterestFor = useMemo(
+    () => mortgageInterestByYear({ housingMode, assets, homeowner, transition, snapshots: balanceSnapshots, profile, region }, currentMonthKey()),
+    [housingMode, assets, homeowner, transition, balanceSnapshots, profile, region],
+  );
+  const fullYearMortgageInterest = useMemo(
+    () => fullYearInterestOf(currentMortgageNow, interestSplit),
+    [currentMortgageNow, interestSplit],
+  );
+  const spouseWealth = useMemo(() => spouseWealthOf(profile, region), [profile, region]);
 
   // BSU tax credit (10%, under-34, non-homeowner) reduces the year's tax.
   const bsuTaxCredit = useMemo(() => calcBsuTaxCredit(assets.bsuAnnualContribution, {
@@ -2380,9 +2535,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // old employer's holiday pay at exit.
   const holidayPayFor = useCallback((year: number): HolidayPayYear | null => (
     region === 'no'
-      ? holidayPayYear(year, jobGrossFor(salaries, jobs), employerCostConfig.feriepengesatsPct)
+      ? holidayPayYear(year, jobGrossFor(salaries, jobs), employerCostConfig.feriepengesatsPct, jobExtraPay(salaries, jobs, bonuses, overtime))
       : null
-  ), [region, salaries, jobs, employerCostConfig.feriepengesatsPct]);
+  ), [region, salaries, jobs, bonuses, overtime, employerCostConfig.feriepengesatsPct]);
   const holidaySurplusFor = useCallback((year: number): number => holidayPayFor(year)?.surplus ?? 0, [holidayPayFor]);
 
   // Net monthly income derived from the salary system for an arbitrary month
@@ -2391,12 +2546,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const netIncomeInput = useMemo((): NetIncomeInput => ({
     salaries, jobs, income, region, customTaxRatePct,
     ipsAnnualContribution: pension.ipsAnnualContribution,
-    annualMortgageInterest,
+    annualMortgageInterest: mortgageInterestFor,
     bsuCredit: bsuTaxCredit,
     bonuses, overtime, taxCard,
     feriepengesatsPct: employerCostConfig.feriepengesatsPct,
     dividends: companyDividends,
-  }), [salaries, jobs, region, customTaxRatePct, income, pension.ipsAnnualContribution, bonuses, overtime, annualMortgageInterest, bsuTaxCredit, taxCard, employerCostConfig.feriepengesatsPct, companyDividends]);
+  }), [salaries, jobs, region, customTaxRatePct, income, pension.ipsAnnualContribution, bonuses, overtime, mortgageInterestFor, bsuTaxCredit, taxCard, employerCostConfig.feriepengesatsPct, companyDividends]);
+  const projectionIncomeInput = useMemo((): NetIncomeInput => ({ ...netIncomeInput, annualMortgageInterest: fullYearMortgageInterest }), [netIncomeInput, fullYearMortgageInterest]);
   const derivedNetMonthlyFor = useCallback((mKey: string): number => netMonthlyIncome(netIncomeInput, mKey), [netIncomeInput]);
 
   const derivedMonthlyIncome = useMemo(
@@ -2410,17 +2566,20 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const grossAnnualIncome = useMemo(() => {
     const fromSalaries = calcActiveGrossAnnual(salaries, jobs, monthKey);
     if (fromSalaries > 0) return fromSalaries;
-    return grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, yearOf(monthKey));
-  }, [salaries, jobs, monthKey, income, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit]);
+    return grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, fullYearMortgageInterest, bsuTaxCredit, yearOf(monthKey));
+  }, [salaries, jobs, monthKey, income, region, customTaxRatePct, pension.ipsAnnualContribution, fullYearMortgageInterest, bsuTaxCredit]);
 
   // The holiday pay above salary is taxed income on top of a real salary; a
-  // gross backed out of a flat net already holds it.
-  const seasonalIncomeShape = useMemo(() => seasonalShape(
-    netIncomeInput,
-    grossAnnualIncome,
-    calcActiveGrossAnnual(salaries, jobs, monthKey) > 0 ? holidaySurplusFor(yearOf(monthKey)) : 0,
-    yearOf(monthKey),
-  ), [netIncomeInput, grossAnnualIncome, salaries, jobs, monthKey, holidaySurplusFor]);
+  // gross backed out of a flat net already holds it, and is taxed as it was backed out.
+  const seasonalIncomeShape = useMemo(() => {
+    const salaried = calcActiveGrossAnnual(salaries, jobs, monthKey) > 0;
+    return seasonalShape(
+      salaried ? netIncomeInput : projectionIncomeInput,
+      grossAnnualIncome,
+      salaried ? holidaySurplusFor(yearOf(monthKey)) : 0,
+      yearOf(monthKey),
+    );
+  }, [netIncomeInput, projectionIncomeInput, grossAnnualIncome, salaries, jobs, monthKey, holidaySurplusFor]);
 
   const isMonthlyIncomeOverridden = monthlyIncomes[monthKey] !== undefined;
 
@@ -2569,39 +2728,43 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // (Assets) doesn't follow the month being browsed elsewhere. The current month
   // always uses the live expenses and plan, never a snapshot or an adjustment.
   // A skattekort month uses the card year's mean (see cardYearMeanNet): the
-  // Assets projection multiplies this by 12, so a planned dividend is left out.
+  // Assets projection multiplies this by 12, so a planned dividend and a
+  // commission paid this month are left out of a derived month, and its mortgage
+  // interest is that of a normal year. A net set by hand or from a payslip is
+  // used as it is, a commission or bonus in it too.
   const currentPlanMonthlySaving = useMemo(() => {
     const nowKey = currentMonthKey();
     const income = budgetMonthlyIncomes[nowKey]
       ?? cardYearMeanNet(netIncomeInput, nowKey)
-      ?? recurringNetMonthlyIncome(netIncomeInput, nowKey);
+      ?? projectionNetMonthlyIncome(projectionIncomeInput, nowKey);
     const consumption = fixedExpenses.reduce((sum, item) => sum + item.amount, 0);
     const paydown = planPaydownTotal(savingsAllocations, fixedExpenses, debts, housingMode);
     const planContributions = savingsContributionTotal(
       resolveSavingsAmounts(savings, savingsBase(income, fixedExpenses), savingsTargetPercent, paydown, savingsAccountList),
     );
     return planMonthlySavingFor(income, consumption, planContributions, savingsTargetPercent, paydown);
-  }, [budgetMonthlyIncomes, netIncomeInput, fixedExpenses, savings, savingsTargetPercent, savingsAllocations, debts, housingMode, savingsAccountList]);
+  }, [budgetMonthlyIncomes, netIncomeInput, projectionIncomeInput, fixedExpenses, savings, savingsTargetPercent, savingsAllocations, debts, housingMode, savingsAccountList]);
 
   // `planMonthlySaving` for views that multiply it by 12 (Dashboard projection,
   // Forecast seed). A skattekort month with no income set by hand has June's
   // holiday pay or December's half trekk in it, so it uses the card year's mean.
-  // A month with a planned dividend uses the income without it.
-  const projectionMonthlySaving = useMemo(() => {
+  // Any other month is taxed with the mortgage interest of a normal year, without
+  // a planned dividend or a commission, unless its income is set by hand or from
+  // a payslip: that net is used as it is.
+  const { monthly: projectionMonthlySaving, split: projectionSavingsSplit } = useMemo(() => {
+    const plan = (monthly: number, transfers: Saving[]) => ({ monthly, split: savingsSplit(transfers, monthly) });
     const mean = budgetMonthlyIncomes[monthKey] === undefined
       ? cardYearMeanNet(netIncomeInput, monthKey)
-        ?? (companyDividends[monthKey] ? recurringNetMonthlyIncome(netIncomeInput, monthKey) : null)
+        ?? projectionNetMonthlyIncome(projectionIncomeInput, monthKey)
       : null;
-    if (mean === null) return planMonthlySaving;
+    if (mean === null || mean === effectiveIncome) return plan(planMonthlySaving, planViewSavings);
     const consumption = viewFixedExpenses.reduce((sum, item) => sum + item.amount, 0);
-    const planContributions = fixedExpensesFromSnapshot
-      ? planSavingsContributions
-      : savingsContributionTotal(
-        resolveSavingsAmounts(savings, savingsBase(mean, viewFixedExpenses), savingsTargetPercent, planPaydown, savingsAccountList),
-      );
-    return planMonthlySavingFor(mean, consumption, planContributions, savingsTargetPercent, planPaydown);
-  }, [budgetMonthlyIncomes, monthKey, netIncomeInput, companyDividends, planMonthlySaving, viewFixedExpenses,
-      fixedExpensesFromSnapshot, planSavingsContributions, savings, savingsTargetPercent, planPaydown, savingsAccountList]);
+    const transfers = fixedExpensesFromSnapshot
+      ? planViewSavings
+      : resolveSavingsAmounts(savings, savingsBase(mean, viewFixedExpenses), savingsTargetPercent, planPaydown, savingsAccountList);
+    return plan(planMonthlySavingFor(mean, consumption, savingsContributionTotal(transfers), savingsTargetPercent, planPaydown), transfers);
+  }, [budgetMonthlyIncomes, monthKey, netIncomeInput, projectionIncomeInput, effectiveIncome, planMonthlySaving, viewFixedExpenses,
+      fixedExpensesFromSnapshot, planViewSavings, savings, savingsTargetPercent, planPaydown, savingsAccountList]);
 
   const setMonthlyIncomeForMonth = useCallback((key: string, amount: number) => {
     setMonthlyIncomes(prev => ({ ...prev, [key]: amount }));
@@ -2664,10 +2827,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const clearHistory = useCallback(() => {
     const nowKey = currentMonthKey();
     setNetWorthHistory(prev => (nowKey in prev ? { [nowKey]: prev[nowKey] } : {}));
+    setNetWorthHistoryDeductions({});
     setBalanceSnapshots(prev => (prev[nowKey] ? { [nowKey]: prev[nowKey] } : {}));
   }, []);
 
-  const totalResidual = effectiveIncome - totalFixedExpenses;
   const monthlyBudget = recommendedSpending;
   const daysInMonth = getDaysInMonth(currentMonth);
   const dailyBudget = monthlyBudget / daysInMonth;
@@ -2698,9 +2861,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [debts, dailyTransactions, internalTransferIds, accountLabels]);
   // All accounts, internal transfers removed — for whole-finance surfaces (e.g.
   // the savings rate) that shouldn't be narrowed to one account. Outlays for the
-  // employer and their refunds leave too: that money is not the user's own.
+  // employer and their refunds leave too: that money is not the user's own (what
+  // the employer refused to pay back is, and stays).
   const nonTransferTransactions = useMemo(
-    () => dailyTransactions.filter((tx) => !internalTransferIds.has(tx.id) && !isOutlay(tx)),
+    () => withoutOutlays(dailyTransactions.filter((tx) => !internalTransferIds.has(tx.id))),
     [dailyTransactions, internalTransferIds],
   );
   // The normal month's spending: also without the rows marked as one-offs. The
@@ -2722,7 +2886,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // figure is measured on, so the running balance agrees with the category/trend
   // surfaces (which use `budgetTransactions`).
   const spendTransactionsForMonth = useMemo(
-    () => transactionsForMonth.filter((tx) => !internalTransferIds.has(tx.id) && !isOneOff(tx) && !isOutlay(tx)),
+    () => withoutOutlays(transactionsForMonth.filter((tx) => !internalTransferIds.has(tx.id) && !isOneOff(tx))),
     [transactionsForMonth, internalTransferIds],
   );
 
@@ -2767,7 +2931,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // While the viewed month is in progress, the month before counts only up to
   // today's day, so the chip doesn't compare part of a month with a whole one.
   const prevMonthSpending = useMemo(() => {
-    const throughDay = comparableThroughDay(monthKey, format(new Date(), 'yyyy-MM-dd'));
+    const throughDay = comparableThroughDay(monthKey, today);
     return envelopeChain.prevRec
       ? discretionarySpendFromReconciliation(envelopeChain.prevRec, budgetTransactions, prevMonthKey, throughDay)
       : discretionarySpendForMonth(
@@ -2777,7 +2941,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         undefined,
         throughDay,
       );
-  }, [envelopeChain, budgetTransactions, balanceSnapshots, fixedExpenses, monthKey, prevMonthKey]);
+  }, [envelopeChain, budgetTransactions, balanceSnapshots, fixedExpenses, monthKey, prevMonthKey, today]);
   const currentMonthSpending = useMemo(
     () => discretionarySpendForMonth(budgetTransactions, viewFixedExpenses, monthKey, envelopeCarry),
     [budgetTransactions, viewFixedExpenses, monthKey, envelopeCarry],
@@ -2794,6 +2958,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const key = accountGroupKey(tx, accountLabels);
       if (!key) continue;
       const existing = map.get(key);
+      // A row whose account was filled in later (server backfillRows) has no account name.
+      if (existing && tx.accountName) existing.label = accountGroupLabel(tx, accountLabels) || key;
       if (existing) existing.count++;
       else map.set(key, { key, label: accountGroupLabel(tx, accountLabels) || key, count: 1 });
     }
@@ -2813,7 +2979,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const dataAccounts = useMemo(() => {
     const seen = new Map<string, { key: string; bank?: string; accountName?: string }>();
     for (const tx of dailyTransactions) {
-      if (tx.account && !seen.has(tx.account)) seen.set(tx.account, { key: tx.account, bank: tx.bank, accountName: tx.accountName });
+      if (tx.account && !seen.get(tx.account)?.accountName) seen.set(tx.account, { key: tx.account, bank: tx.bank, accountName: tx.accountName });
     }
     return [...seen.values()];
   }, [dailyTransactions]);
@@ -2895,6 +3061,21 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, currentMonthKey()), [assets, loan, pension, homeowner, transition, housingMode, debts,
        fixedExpenses, savings, savingsTargetPercent, growthReturnRate, houseGrowthRate, categoryBudgets]);
 
+  const historyStores = useMemo<HistoryStores>(() => ({
+    snapshots: balanceSnapshots, totals: netWorthHistory, deductions: netWorthHistoryDeductions,
+    live: liveBalanceSnapshot, coOwners: assets.coOwners,
+  }), [balanceSnapshots, netWorthHistory, netWorthHistoryDeductions, liveBalanceSnapshot, assets.coOwners]);
+  const historyGaps = useMemo(() => findHistoryGaps(historyStores, currentMonthKey()), [historyStores]);
+  const correctedTotals = useMemo(
+    () => totalsAfterDeductions({ totals: netWorthHistory, deductions: netWorthHistoryDeductions, coOwners: assets.coOwners }),
+    [netWorthHistory, netWorthHistoryDeductions, assets.coOwners],
+  );
+  const fillHistory = useCallback((fill: HistoryFill) => {
+    const { snapshots, deductions } = filledHistory(historyStores, fill, currentMonthKey());
+    setBalanceSnapshots(snapshots);
+    setNetWorthHistoryDeductions(deductions);
+  }, [historyStores]);
+
   // Capture the full balance state for the current calendar month whenever it
   // changes, so the balance pages can be viewed historically later. This state is
   // not month-scoped, so we always target the real current month regardless of the
@@ -2925,10 +3106,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTouched(prev => pruneTouched(prev, {
       'assets.savingsAccounts': (assets.savingsAccounts ?? []).map(a => a.id),
+      'pension.foreignPensions': (pension.foreignPensions ?? []).map(f => f.id),
       debts: debts.map(d => d.id),
       fixedExpenses: fixedExpenses.map(e => e.id),
     }));
-  }, [assets.savingsAccounts, debts, fixedExpenses]);
+  }, [assets.savingsAccounts, pension.foreignPensions, debts, fixedExpenses]);
 
   // The mortgage balance is stored once, in assets.houseDebt; writing it stamps
   // the month on the homeowner slice. The house value is still held twice
@@ -2946,6 +3128,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const setBsuTotalDeposited = useCallback((value: number | undefined) => {
     setAssets(({ bsuTotalDeposited: _old, ...rest }) => (value === undefined ? rest : { ...rest, bsuTotalDeposited: value }));
+  }, []);
+
+  const setPortfolioAccount = useCallback((type: PortfolioAccountType | undefined, deposits: number | undefined) => {
+    const today = format(new Date(), 'yyyy-MM-dd');
+    setAssets(({ portfolioAccountType: _type, portfolioDeposits: _deposits, portfolioDepositsAsOf: _asOf, ...rest }) => ({ ...rest, ...portfolioAccountFields(type, deposits, today) }));
   }, []);
 
   const setBsuUsed = useCallback((used: boolean) => {
@@ -3005,11 +3192,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const applyHoldingsImport = useCallback((imp: HoldingsImport, date?: string) => {
     const today = date ?? format(new Date(), 'yyyy-MM-dd');
     const plan = planHoldingsMerge(holdingsRef.current, imp, today);
+    const answersReview = importAnswersGainReview(plan, imp, holdingsRef.current.accounts);
     const next = nextHoldingsAfterImport(holdingsRef.current, imp, today);
     holdingsRef.current = next;
     setHoldings(next);
+    setAssets(prev => depositsAfterImport(prev, next, today));
     if (plan.portfolio !== undefined) {
-      setAssets(prev => ({ ...prev, portfolio: plan.portfolio!, unrealizedGain: plan.unrealizedGain ?? prev.unrealizedGain }));
+      setAssets(prev => ({
+        ...prev, portfolio: plan.portfolio!, unrealizedGain: plan.unrealizedGain ?? prev.unrealizedGain,
+        ...(answersReview ? { gainReviewMonth: undefined, gainReviewAmount: undefined } : {}),
+      }));
     }
     if (plan.pkb !== undefined || plan.ips !== undefined || plan.otp !== undefined) {
       setPension(prev => ({
@@ -3085,14 +3277,21 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setConservativeNudgeDismissedMonth('');
   }, []);
 
-  const updateHomeowner = useCallback((key: keyof HomeownerData, value: number | string) => {
+  const updateHomeowner = useCallback((key: keyof HomeownerData, value: number | string | PastRate[] | PriorLoanInterest | undefined) => {
     // The term carries the month it was written (see loanTerm.ts).
     const stamp = key === 'nedbetalingstid' ? { nedbetalingstidAsOf: currentMonthKey() } : {};
     // Edit the slice as it reads today, so a rate typed after a notified rate
     // took effect replaces it instead of being overridden by it.
     setHomeowner(prev => ({ ...withNotifiedRate(prev, currentMonthKey()), [key]: value, ...stamp }));
+    // An expense that followed a serial loan stops when it becomes an annuity.
+    if (key === 'loanType') {
+      const month = currentMonthKey();
+      const next = { ...withNotifiedRate(homeowner, month), loanType: value as LoanType };
+      setFixedExpenses(prev => followersAfterLoanChange(prev, currentMortgage(housingMode, assets, next, transition, month), debts,
+        { share: ownershipShares(assets, month).debt, fee: next.termingebyr }));
+    }
     if (typeof value === 'number') markTouched(`homeowner.${key}`);
-  }, [markTouched]);
+  }, [markTouched, homeowner, housingMode, assets, transition, debts]);
 
   const updateTransition = useCallback((key: keyof TransitionData, value: number) => {
     setTransition(prev => ({ ...prev, [key]: value }));
@@ -3119,6 +3318,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const bonusesCrud = useMemo(() => makeCrud<BonusEntry>(setBonuses, 'bon'), []);
   const overtimeCrud = useMemo(() => makeCrud<OvertimeEntry>(setOvertime, 'ot'), []);
   const hoursCrud = useMemo(() => makeCrud<HoursSnapshot>(setHoursSnapshots, 'hrs'), []);
+  const billedHoursCrud = useMemo(() => makeCrud<BilledHoursEntry>(setBilledHours, 'bil'), []);
   const goalsCrud = useMemo(() => makeCrud<Goal>(setGoals, 'goal'), []);
   const allocationsCrud = useMemo(() => makeCrud<SavingsAllocation>(setSavingsAllocations, 'alloc'), []);
   const residencesCrud = useMemo(() => makeCrud<Residence>(setResidences, 'res'), []);
@@ -3128,11 +3328,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const updateJob = jobsCrud.update;
   const removeJob = useCallback((id: string) => {
     jobsCrud.remove(id);
-    // Cascade: the job's salary, bonus, overtime and hours rows go with it
+    // Cascade: the job's salary, bonus, overtime, hours and billed-hours rows go with it
     setSalaries(prev => splitJobRows(prev, id).kept);
     setBonuses(prev => splitJobRows(prev, id).kept);
     setOvertime(prev => splitJobRows(prev, id).kept);
     setHoursSnapshots(prev => splitJobRows(prev, id).kept);
+    setBilledHours(prev => splitJobRows(prev, id).kept);
     // OTP posted for the deleted bonuses and overtime stays and holds nothing
     // back, and the OTP scheme linked to this job falls back to every job's pay,
     // from the next unposted month on.
@@ -3146,6 +3347,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const addResidence = residencesCrud.add;
   const updateResidence = residencesCrud.update;
   const removeResidence = residencesCrud.remove;
+  // Only the fields the plan carries: a bank sync may have changed other assets.
+  // Stored snapshots stay: the co-owner rows change from this month on only.
+  const completeMove = useCallback((plan: MovePlan) => {
+    setResidences(plan.residences);
+    setAssets(prev => ({
+      ...prev, houseValue: plan.houseValue, houseDebt: plan.houseDebt,
+      ...(prev.coOwners || plan.coOwners.length ? { coOwners: plan.coOwners } : {}),
+    }));
+    setTransition(prev => ({ ...prev, currentHouseValue: plan.houseValue }));
+    setHomeowner(plan.homeowner);
+    setFixedExpenses(prev => movedFollowers(prev, plan, debts, currentMonthKey()));
+    setHousingMode('homeowner');
+    markTouched(
+      'assets.houseValue', 'assets.houseDebt', 'transition.currentHouseValue', 'homeowner.originalLoanAmount',
+      'homeowner.rente', 'homeowner.nedbetalingstid', 'homeowner.termingebyr',
+    );
+  }, [markTouched, debts]);
 
   const addSecondHomeScenario = secondHomeCrud.add;
   const updateSecondHomeScenario = secondHomeCrud.update;
@@ -3160,7 +3378,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // was posted (see pensionBeforePayChange).
   const otpRecordPerRow = useCallback(() => {
     const month = currentMonthKey();
-    setPension(prev => pensionBeforePayChange(prev, calcActiveGrossAnnual(salaries, jobs, month), bonuses, overtime, jobs, month));
+    setPension(prev => pensionBeforePayChange(prev, otpPayBasis({ salaries, jobs, bonuses, overtime }, month), bonuses, overtime, jobs, month));
   }, [salaries, jobs, bonuses, overtime]);
 
   const addBonus = bonusesCrud.add;
@@ -3187,6 +3405,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const updateHoursSnapshot = hoursCrud.update;
   const removeHoursSnapshot = hoursCrud.remove;
 
+  const addBilledHours = billedHoursCrud.add;
+  const updateBilledHours = billedHoursCrud.update;
+  const removeBilledHours = billedHoursCrud.remove;
+
   const addGoal = goalsCrud.add;
   const updateGoal = goalsCrud.update;
   const removeGoal = goalsCrud.remove;
@@ -3200,7 +3422,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // the mortgage / a debt each month by its amount. See src/lib/automation.ts.
 
   // Multi-month catch-ups awaiting confirmation (view state, not persisted).
-  const [pendingCatchups, setPendingCatchups] = useState<PendingCatchup[]>([]);
+  const [waitingCatchups, setPendingCatchups] = useState<PendingCatchup[]>([]);
+  // Answers on a loan with more questions wait here until its last one, then post together.
+  const [catchupAnswers, setCatchupAnswers] = useState<CatchupAnswers>({});
 
   // The runner's rules (src/lib/automationPlan.ts). The runner always targets the
   // real current month, so pensionable income is read there too, not at the
@@ -3219,7 +3443,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       debts,
       housingMode,
       pension,
-      pensionableIncome: calcActiveGrossAnnual(salaries, jobs, nowKey),
+      pensionableIncome: otpPayBasis({ salaries, jobs, bonuses, overtime }, nowKey),
       jobs,
       bonuses,
       overtime,
@@ -3227,7 +3451,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       savingsAccounts: savingsAccountList,
       pensionRuleNames: { otp: t.pensionAutomation.otpRuleName, ips: t.pensionAutomation.ipsRuleName },
     });
-  }, [savings, savingsMonthOverrides, fixedExpenses, budgetMonthlyIncomes, derivedNetMonthlyFor, savingsTargetPercent, savingsAllocations, debts, housingMode, pension, salaries, jobs, bonuses, overtime, t, assets.departedPaydowns, savingsAccountList]);
+  // `realMonth`: the rules are built for the real month, read above.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savings, savingsMonthOverrides, fixedExpenses, budgetMonthlyIncomes, derivedNetMonthlyFor, savingsTargetPercent, savingsAllocations, debts, housingMode, pension, salaries, jobs, bonuses, overtime, t, assets.departedPaydowns, savingsAccountList, realMonth]);
 
   // Build the runner's balance/rate snapshot from live state (memoized so the
   // effect and the confirm/decline handlers share one source).
@@ -3249,12 +3475,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // the homeowner slice, as updateAsset does.
   const applyPostingBalances = useCallback((postings: ResolvedPosting[]) => {
     const month = currentMonthKey();
-    setAssets(prev => postToAssets(prev, postings, month));
-    if (postsMortgage(postings)) setHomeowner(prev => ({ ...prev, currentMortgageBalanceAsOf: month }));
+    setAssets(prev => postToAssets(prev, postings, month, holdings));
+    setHomeowner(prev => postToHomeowner(prev, postings, month));
     setPension(prev => postToPension(prev, postings));
     const nextDebts = postToDebts(debts, postings);
     if (nextDebts !== debts) setDebts(nextDebts);
-  }, [debts]);
+  }, [debts, holdings]);
 
   // Stamp lastPostedMonth on the posted rules (see the stamp* helpers).
   const stampPosted = useCallback((ids: Set<string>, month: string, posted: ResolvedPosting[] = []) => {
@@ -3273,27 +3499,40 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!loaded.current) return;
     const currentMonth = currentMonthKey();
+    // A new month waits for the open dialog to close (see `realMonth`).
+    if (currentMonth !== realMonth && isDialogOpen()) return;
     const { pending, immediate } = planMonthlyRun(automationRules, automationState, currentMonth, automationEnabled);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPendingCatchups(prev => (stableStringify(prev) === stableStringify(pending) ? prev : pending));
     if (immediate.length === 0) return;
     // Deliberate: post this month's automations into persisted state. The
     // lastPostedMonth stamp + no-op guard make a re-run converge (monthsDue → 0),
     // same shape as the balance-snapshot effect above.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     applyPostingBalances(immediate);
     stampPosted(new Set(immediate.map(p => p.rule.id)), currentMonth, immediate);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [automationRules, automationState, automationEnabled]);
 
+  // The prompts still to answer.
+  const pendingCatchups = useMemo(
+    () => catchupsToAsk(waitingCatchups, automationRules, automationState, currentMonthKey(), catchupAnswers),
+    [waitingCatchups, automationRules, automationState, catchupAnswers],
+  );
+
   // Answer a catch-up prompt: confirm posts every due month, decline posts one
-  // and stamps to current so the skipped months don't re-prompt.
+  // and stamps to current so the skipped months don't re-prompt. On a loan with
+  // more questions, the answer to the last one posts them all in one calculation.
   const answerCatchup = useCallback((expenseId: string, choice: 'all' | 'one') => {
     const currentMonth = currentMonthKey();
-    const posting = catchupPosting(automationRules, automationState, currentMonth, expenseId, choice);
-    if (posting) applyPostingBalances([posting]);
-    stampPosted(new Set([expenseId]), currentMonth, posting ? [posting] : []);
-    setPendingCatchups(prev => prev.filter(p => p.expenseId !== expenseId));
-  }, [automationRules, automationState, applyPostingBalances, stampPosted]);
+    const { pending } = planMonthlyRun(automationRules, automationState, currentMonth, automationEnabled);
+    const { answers, postings, ids } = resolveCatchup(
+      pending, automationRules, automationState, currentMonth, catchupAnswers, expenseId, choice);
+    setCatchupAnswers(answers);
+    if (ids.size === 0) return;
+    applyPostingBalances(postings);
+    stampPosted(ids, currentMonth, postings);
+    setPendingCatchups(prev => prev.filter(p => !ids.has(p.expenseId)));
+  }, [automationRules, automationState, automationEnabled, catchupAnswers, applyPostingBalances, stampPosted]);
   const confirmCatchup = useCallback((expenseId: string) => answerCatchup(expenseId, 'all'), [answerCatchup]);
   const declineCatchup = useCallback((expenseId: string) => answerCatchup(expenseId, 'one'), [answerCatchup]);
 
@@ -3512,9 +3751,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const deleted = new Set(deletedIds);
       const synced = new Map(txs.map((t) => [t.id, t]));
       const have = new Set(current.map((t) => t.id));
-      const kept = current.map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : t));
+      const kept = current
+        // A pending row the sync dropped is gone here too, or the next save puts it back.
+        .filter((t) => !(t.pending && !synced.has(t.id) && known.get(t.id) === stableStringify(t)))
+        // A row edited here since the last save stays as it is, but takes the account
+        // fields it has none of: they are filled in once, and a save would drop them.
+        .map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : withAccountOf(t, synced.get(t.id))));
       const added = txs.filter((t) => !have.has(t.id) && !known.has(t.id) && !deleted.has(t.id));
-      setTracked(evictSupersededPending(dropMixedFormatTwins(dedupeBankTransactions([...kept, ...added]))));
+      setTracked(evictSupersededPending(dropMixedFormatTwins(dedupeBankTransactions([...kept, ...added]))), true);
       applied = true;
     })();
     syncWait.current = apply;
@@ -3603,6 +3847,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setMonthlyIncomes({});
     setPayslips({});
     setNetWorthHistory({});
+    setNetWorthHistoryDeductions({});
     setBalanceSnapshots({});
     setFixedExpenses([]);
     setDebts([]);
@@ -3639,6 +3884,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setBonuses([]);
     setOvertime([]);
     setHoursSnapshots([]);
+    setBilledHours([]);
     setGoals([]);
     setEmployerCostConfig(DEFAULT_EMPLOYER_COST_CONFIG);
     setBillingConfig(DEFAULT_BILLING_CONFIG);
@@ -3802,7 +4048,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     monthlyIncomes: budgetMonthlyIncomes, storedMonthlyIncomes: monthlyIncomes, setMonthlyIncomeForMonth, clearMonthlyIncomeForMonth,
     savingsMonthOverrides, setSavingsMonthOverride,
     payslips, setPayslip, removePayslip,
-    netWorthHistory, balanceSnapshots, liveBalanceSnapshot,
+    netWorthHistory: correctedTotals, historyStores, historyGaps, fillHistory, balanceSnapshots, liveBalanceSnapshot,
     automationRules, automationState,
     setManualSnapshot, deleteManualSnapshot, clearHistory,
     fixedExpenses, setFixedExpenses: setFixedExpensesTracked,
@@ -3815,10 +4061,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     accountGroups, dataAccounts, accountFilter, setAccountFilter, internalTransferIds, nonTransferTransactions, visibleBudgetTransactions,
     categoryBudgets, setCategoryBudget,
     recurringTemplates, setRecurringTemplates,
-    assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners, setBufferEarmarks,
+    assets, updateAsset, setBsuTotalDeposited, setPortfolioAccount, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners, setBufferEarmarks,
     loan, updateLoan, pension, updatePension,
     housingMode, setHousingMode: changeHousingMode, homeowner: homeownerNow, updateHomeowner, transition, updateTransition,
-    residences, addResidence, updateResidence, removeResidence,
+    residences, addResidence, updateResidence, removeResidence, completeMove,
     secondHomeScenarios, addSecondHomeScenario, updateSecondHomeScenario, removeSecondHomeScenario,
     boligAssumptions, updateBoligAssumptions,
     jobs, addJob, updateJob, removeJob,
@@ -3826,6 +4072,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     bonuses, addBonus, updateBonus, removeBonus,
     overtime, addOvertime, updateOvertime, removeOvertime,
     hoursSnapshots, addHoursSnapshot, updateHoursSnapshot, removeHoursSnapshot,
+    billedHours, addBilledHours, updateBilledHours, removeBilledHours,
     goals, addGoal, updateGoal, removeGoal,
     savingsAllocations, addSavingsAllocation, updateSavingsAllocation, removeSavingsAllocation,
     automationEnabled, setAutomationEnabled, pendingCatchups, confirmCatchup, declineCatchup,
@@ -3842,7 +4089,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }), [
     income, budgetMonthlyIncomes, monthlyIncomes, setMonthlyIncomeForMonth, clearMonthlyIncomeForMonth,
     savingsMonthOverrides, setSavingsMonthOverride,
-    payslips, setPayslip, removePayslip, netWorthHistory, savings,
+    payslips, setPayslip, removePayslip, correctedTotals, historyStores, historyGaps, fillHistory, savings,
     balanceSnapshots, liveBalanceSnapshot, automationRules, automationState,
     setManualSnapshot, deleteManualSnapshot, clearHistory,
     fixedExpenses, debts, dailyTransactions,
@@ -3851,15 +4098,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     transferRules, addTransferRule, removeTransferRule, outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule, removeAccountData,
     accountGroups, dataAccounts, accountFilter, setAccountFilter, internalTransferIds, nonTransferTransactions, visibleBudgetTransactions,
     categoryBudgets, setCategoryBudget, recurringTemplates,
-    assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners, setBufferEarmarks,
+    assets, updateAsset, setBsuTotalDeposited, setPortfolioAccount, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners, setBufferEarmarks,
     loan, updateLoan, pension, updatePension, housingMode,
     changeHousingMode, homeownerNow, updateHomeowner, transition, updateTransition,
-    residences, addResidence, updateResidence, removeResidence,
+    residences, addResidence, updateResidence, removeResidence, completeMove,
     secondHomeScenarios, addSecondHomeScenario, updateSecondHomeScenario, removeSecondHomeScenario,
     boligAssumptions, updateBoligAssumptions,
     jobs, addJob, updateJob, removeJob, salaries, addSalary, updateSalary, removeSalary,
     bonuses, addBonus, updateBonus, removeBonus, overtime, addOvertime, updateOvertime,
     removeOvertime, hoursSnapshots, addHoursSnapshot, updateHoursSnapshot, removeHoursSnapshot,
+    billedHours, addBilledHours, updateBilledHours, removeBilledHours,
     goals, addGoal, updateGoal, removeGoal,
     savingsAllocations, addSavingsAllocation, updateSavingsAllocation, removeSavingsAllocation,
     automationEnabled, setAutomationEnabled, pendingCatchups, confirmCatchup, declineCatchup,
@@ -3874,24 +4122,24 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   ]);
 
   const derivedValue = useMemo<FinanceDerivedContextType>(() => ({
-    derivedMonthlyIncome, grossAnnualIncome, isMonthlyIncomeOverridden,
-    prevMonthIncome, prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
+    today, derivedMonthlyIncome, grossAnnualIncome, isMonthlyIncomeOverridden,
+    prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
     derivedNetMonthlyFor, plannedDividends: companyDividends,
-    recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
+    recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, projectionSavingsSplit, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
-    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, annualMortgageInterest, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
-    totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
-    monthlyBudget, dailyBudget, dailyData, reconciliation,
+    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, mortgageInterestFor, fullYearMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
+    totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
+    monthlyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,
   }), [
-    derivedMonthlyIncome, grossAnnualIncome, isMonthlyIncomeOverridden,
-    prevMonthIncome, prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
+    today, derivedMonthlyIncome, grossAnnualIncome, isMonthlyIncomeOverridden,
+    prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
     derivedNetMonthlyFor, companyDividends,
-    recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
+    recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, projectionSavingsSplit, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
-    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, annualMortgageInterest, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
-    totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
-    monthlyBudget, dailyBudget, dailyData, reconciliation,
+    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, mortgageInterestFor, fullYearMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
+    totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
+    monthlyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,
   ]);
 

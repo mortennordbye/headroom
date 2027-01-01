@@ -1,12 +1,15 @@
 import React, { useMemo, useState, lazy, Suspense } from 'react';
 import {
-  TrendingUp, Wallet, Home, Zap, PiggyBank, BarChart2, Bitcoin, Shield, Receipt,
+  TrendingUp, Wallet, Home, PiggyBank, BarChart2, Bitcoin, Shield, Receipt,
   ArrowUpRight, BarChart3, LifeBuoy, Scale, Pencil, AlertTriangle, X, Building2,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { format, parse, format as fmtDate, subMonths } from 'date-fns';
+import { usePct } from '../hooks/usePct';
 import { useFinance, DEFAULT_GROWTH_RATES, DEFAULT_TAX_RATES, type DailyTransaction } from '../context/FinanceContext';
+import { LeftToSpendFigures } from '../components/LeftToSpendFigures';
 import EditTransactionModal from '../components/EditTransactionModal';
+import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
 import { Card } from '../components/ui/Card';
 import { ChartSkeleton } from '../components/ui/Skeleton';
 import { SectionLabel } from '../components/ui/SectionLabel';
@@ -39,19 +42,23 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import ChartTooltip from '../components/ChartTooltip';
-import { CHART } from '../lib/chartColors';
-import { netWorthSeriesFrom } from '../lib/netWorth';
+import { CHART, textOnFill } from '../lib/chartColors';
+import { comparableStart, netWorthSeriesFrom } from '../lib/netWorth';
+import { isFilledMonth } from '../lib/historyGaps';
+import HistoryGapNote from '../components/HistoryGapNote';
+import { useLeftToSpend } from '../hooks/useLeftToSpend';
+import { useExampleNumbers } from '../hooks/useExampleNumbers';
+import { ExampleNumbersNotice } from '../components/ExampleNumbersNotice';
 import { lastNMonthKeys, currentMonthKey } from '../lib/date';
 import { taxYearNow } from '../lib/norwegianTax';
 import { sumSavings } from '../lib/equity';
 import { readCompaniesSummary } from '../lib/companies';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../lib/ownership';
-import { sumDiscretionarySpent, endPeriodBalance } from '../lib/spentTotals';
-import { formatSignedPct } from '../lib/format';
+import { foreignWealthByYear } from '../lib/foreignPension';
 import { incomeDiffPct } from '../lib/income';
 import { categoryMoM, comparableThroughDay } from '../lib/categoryStats';
-import { isCategoryKey } from '../lib/categories';
-import { dateFnsLocale } from '../i18n/locale';
+import { isCategoryKey, categoryMeta } from '../lib/categories';
+import { dateFnsLocale, intlLocale } from '../i18n/locale';
 
 const CashflowChart = lazy(() => import('../components/charts/CashflowChart'));
 const EmergencyFundGauge = lazy(() => import('../components/charts/EmergencyFundGauge'));
@@ -66,9 +73,9 @@ const DashboardPage: React.FC = () => {
   const {
     t,
     lang,
+    today,
     effectiveIncome,
     averageIncome,
-    prevMonthIncome,
     prevMonthSpending,
     currentMonthSpending,
     recommendedSpending,
@@ -81,7 +88,6 @@ const DashboardPage: React.FC = () => {
     fixedExpenses,
     monthlyBudget,
     conservativeMode,
-    totalResidual,
     totalFixedExpenses,
     dailyData,
     dailyTransactions,
@@ -99,15 +105,17 @@ const DashboardPage: React.FC = () => {
     goals,
     netWorthHistory,
     balanceSnapshots,
+    historyStores,
+    historyGaps,
     savingsTargetPercent,
     growthReturnRate,
     houseGrowthRate,
     cashGrowthRate,
     cryptoGrowthRate,
-    formatCurrency,
+    formatCurrencyShort: formatCurrency, formatCurrency: formatExact,
     formatCurrencyShort,
-    dailyBudget,
     currentMortgage: mortgage,
+    spouseWealth,
     grossAnnualIncome,
     region,
     assumptionsNudgeDismissed,
@@ -119,19 +127,14 @@ const DashboardPage: React.FC = () => {
   } = useFinance();
   // Month names must follow the UI language (BudgetPage does the same).
   const dateLocale = dateFnsLocale(lang);
+  const left = useLeftToSpend();
+  const examples = useExampleNumbers();
+  const { fmtPct, fmtSignedPct } = usePct();
+  const fmtRatio = (v: number) => v.toLocaleString(intlLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+  const exampleTag = examples.inFigures ? ` · ${t.exampleNumbers.figureTag}` : undefined;
 
   // ─── Derived numbers ───
-  // Discretionary spend, not raw spend: envelope-covered spend (food, etc.) is
-  // already accounted for inside totalFixedExpenses, so the budget-composition
-  // bar, burn rate and pacing all measure only what draws down the daily budget —
-  // otherwise the enveloped amount would be double-counted here. (The Budget
-  // ledger deliberately uses the raw total instead — see src/lib/spentTotals.ts.)
-  const totalSpent = sumDiscretionarySpent(dailyData);
-  const todayStr = format(new Date(), 'yyyy-MM-dd');
-  const todayEntry = dailyData.find(d => d.dateStr === todayStr);
-  // Same finite guard as the month end: a day outside this month falls back to it.
-  const todayBalance = endPeriodBalance(todayEntry ? [todayEntry] : dailyData);
-
   // Budget Health composition: each legend item pairs a kr value with its share
   // of the SAME denominator (this month's income), unclamped — an overspent
   // month shows spent > its true share and a negative remainder. The bar
@@ -139,24 +142,27 @@ const DashboardPage: React.FC = () => {
   //
   // Saving is its own segment rather than part of "Faste kostnader": lumping it
   // in made this page report 45 685 kr of fixed costs where the Budget page said
-  // 31 741 under the very same label. The four segments still sum to income
-  // exactly, because `remainingBudget` subtracts the whole fixed total. The
-  // plan's own loan paydowns are saving too (see planPaydownTotal).
+  // 31 741 under the very same label. It is the whole planned saving, also the
+  // part no transfer is set up for yet, so what remains is `left.left`, the one
+  // "left to spend" figure. The four segments sum to income. When the
+  // fixed costs and saving are more than the income, what remains is below zero
+  // (0 in a month with no purchase to count from), a line gives the reason, and
+  // the bar shows the parts next to each other. The plan's own loan paydowns are
+  // saving too (see planPaydownTotal). The spend leaves out
+  // what a fixed expense already covers (its envelope).
   const budgetFixed = Math.max(0, totalFixedExpenses - savingsContributions - planPaydown);
-  const budgetSaving = savingsContributions + planPaydown;
+  const budgetSaving = plannedMonthlySaving + planPaydown;
   const budgetUsedPctRaw = effectiveIncome > 0 ? (budgetFixed / effectiveIncome) * 100 : 0;
   const savingPctRaw = effectiveIncome > 0 ? (budgetSaving / effectiveIncome) * 100 : 0;
-  const spentPctRaw = effectiveIncome > 0 ? (totalSpent / effectiveIncome) * 100 : 0;
-  const remainingBudget = effectiveIncome - totalFixedExpenses - totalSpent;
-  const remainingPctRaw = effectiveIncome > 0 ? (remainingBudget / effectiveIncome) * 100 : 0;
-  const budgetUsedPct = Math.min(100, budgetUsedPctRaw);
-  const savingPct = Math.min(100 - budgetUsedPct, savingPctRaw);
-  const spentPct = Math.min(100 - budgetUsedPct - savingPct, spentPctRaw);
-  const availablePct = Math.max(0, 100 - budgetUsedPct - savingPct - spentPct);
+  const spentPctRaw = effectiveIncome > 0 ? (currentMonthSpending / effectiveIncome) * 100 : 0;
+  const remainingPctRaw = effectiveIncome > 0 ? (left.left / effectiveIncome) * 100 : 0;
+  const barTotal = left.reason ? budgetFixed + budgetSaving + currentMonthSpending : effectiveIncome;
+  const barPct = (amount: number) => (barTotal > 0 ? (amount / barTotal) * 100 : 0);
+  const budgetUsedPct = Math.min(100, barPct(budgetFixed));
+  const savingPct = Math.min(100 - budgetUsedPct, barPct(budgetSaving));
+  const spentPct = Math.min(100 - budgetUsedPct - savingPct, barPct(currentMonthSpending));
+  const availablePct = barTotal > 0 ? Math.max(0, 100 - budgetUsedPct - savingPct - spentPct) : 0;
   const incomeDiff = incomeDiffPct(effectiveIncome, averageIncome);
-  const incomeDelta = prevMonthIncome > 0 ? ((effectiveIncome - prevMonthIncome) / prevMonthIncome) * 100 : null;
-  // The chip compares the context's transfer-netted pair, not totalSpent —
-  // totalSpent still counts a transfer's expense leg (see FinanceContext).
   const spendingDelta = prevMonthSpending > 0 ? ((currentMonthSpending - prevMonthSpending) / prevMonthSpending) * 100 : null;
 
   // ─── Financial-resilience metrics ───
@@ -219,15 +225,17 @@ const DashboardPage: React.FC = () => {
   // next to. Estimated points turn real as monthly snapshots accumulate.
   const { netWorthSeries, isEstimated } = useMemo(() => {
     const monthKeys = lastNMonthKeys(new Date(), 12);
-    const series = netWorthSeriesFrom(balanceSnapshots, netWorthHistory, monthKeys, netWorth);
+    const series = netWorthSeriesFrom(balanceSnapshots, netWorthHistory, monthKeys, netWorth, historyGaps, m => isFilledMonth(historyStores, m));
     return { netWorthSeries: series, isEstimated: series.some(p => p.estimated) };
-  }, [balanceSnapshots, netWorthHistory, netWorth]);
+  }, [balanceSnapshots, netWorthHistory, netWorth, historyGaps, historyStores]);
+  // Where the 12-month change starts: the first month that can be compared with today.
+  const changeStart = comparableStart(netWorthSeries);
 
   // Month-over-month change in NET EQUITY (from the series above), for the hero
   // card chip and subtitle. Previously these showed income MoM — an honest but
   // wrong figure for a "net equity" label.
   const netEquityDelta = useMemo(() => {
-    if (netWorthSeries.length < 2) return null;
+    if (netWorthSeries.length < 2 || netWorthSeries[netWorthSeries.length - 2].incomplete) return null;
     const curr = netWorthSeries[netWorthSeries.length - 1].value;
     const prev = netWorthSeries[netWorthSeries.length - 2].value;
     return prev > 0 ? ((curr - prev) / prev) * 100 : null;
@@ -247,7 +255,7 @@ const DashboardPage: React.FC = () => {
   const mortgageTermYears = mortgage.paymentTermMonths / 12;
   // The plan's mortgage paydown, extra principal on top of the annuity.
   const mortgageExtra = mortgagePlanPaydown(mortgage, fixedExpenses, savingsAllocations);
-  const houseByYear = calcHouseEquityByYear(myValue, mortgage.balance, houseGrowthRate, mortgage.ratePct, mortgageTermYears, 15, mortgageExtra);
+  const houseByYear = calcHouseEquityByYear(myValue, mortgage.balance, houseGrowthRate, mortgage.ratePct, mortgageTermYears, 15, mortgageExtra, mortgage.loanType);
 
   // ─── Assets ───
   const assetRows = useMemo(() => [
@@ -341,11 +349,11 @@ const DashboardPage: React.FC = () => {
   // ─── Insight 3: 15-year projection ───
   const projection15y = useMemo(() => {
     const debtByYear = calcDebtBalanceByYear(withLinkedPayments(debts, fixedExpenses, savingsAllocations), 15, currentMonthKey());
-    const mortgageByYear = calcMortgageBalanceByYear(mortgage.balance, mortgage.ratePct, mortgageTermYears, 15, mortgageExtra);
-    const run = (rates: typeof projectionRates) => calcNetWorthProjectionByBucket(projectionStart, annualSavings, rates, 15, houseByYear, debtByYear, { mortgageByYear, region, ownShare, year: taxYear });
+    const mortgageByYear = calcMortgageBalanceByYear(mortgage.balance, mortgage.ratePct, mortgageTermYears, 15, mortgageExtra, mortgage.loanType);
+    const run = (rates: typeof projectionRates) => calcNetWorthProjectionByBucket(projectionStart, annualSavings, rates, 15, houseByYear, debtByYear, { mortgageByYear, region, ownShare, spouse: spouseWealth, foreignWealthByYear: foreignWealthByYear(pension, new Date().getFullYear(), 15), year: taxYear });
     return withTotalBand(run(projectionRates), projectionRates, BAND_DELTA_PP, run);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, annualSavings, growthReturnRate, cryptoGrowthRate, cashGrowthRate, houseGrowthRate, myValue, ownShare, mortgage.balance, mortgage.ratePct, mortgageTermYears, mortgageExtra, debts, fixedExpenses, savingsAllocations, region, taxYear]);
+  }, [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, annualSavings, growthReturnRate, cryptoGrowthRate, cashGrowthRate, houseGrowthRate, myValue, ownShare, mortgage.balance, mortgage.ratePct, mortgage.loanType, mortgageTermYears, mortgageExtra, debts, fixedExpenses, savingsAllocations, region, taxYear, spouseWealth, pension]);
 
   const projectionEndYear = projection15y[projection15y.length - 1]?.year;
   const projectionEndValue = projection15y[projection15y.length - 1]?.total ?? 0;
@@ -356,7 +364,7 @@ const DashboardPage: React.FC = () => {
 
   // ─── Burn rate (Can Spend chart) ───
   const burnRate = useMemo(() => {
-    const rawIdx = dailyData.findIndex(d => d.dateStr === todayStr);
+    const rawIdx = dailyData.findIndex(d => d.dateStr === today);
     // When viewing a non-current month, "today" isn't in it — treat the whole
     // month as elapsed rather than collapsing to day 1 (which findIndex=-1 → 0 did).
     const isCurrentMonth = rawIdx >= 0;
@@ -372,7 +380,7 @@ const DashboardPage: React.FC = () => {
       target: recommendedSpending,
       ideal: (recommendedSpending / dailyData.length) * (todayIdx + 1),
     };
-  }, [dailyData, todayStr, recommendedSpending]);
+  }, [dailyData, today, recommendedSpending]);
 
   const overshoot = burnRate.actual.length
     ? Math.round((burnRate.actual[burnRate.actual.length - 1] / Math.max(1, burnRate.ideal)) * burnRate.target - burnRate.target)
@@ -382,20 +390,20 @@ const DashboardPage: React.FC = () => {
   const subtitle = useMemo(() => {
     const parts: string[] = [];
     if (netEquityDelta !== null) {
-      parts.push(`${t.dashboardPage.netEquity} ${netEquityDelta >= 0 ? t.dashboardPage.up : t.dashboardPage.down} ${Math.abs(netEquityDelta).toFixed(1)}% ${t.dashboardPage.thisMonth}`);
+      parts.push(`${t.dashboardPage.netEquity} ${netEquityDelta >= 0 ? t.dashboardPage.up : t.dashboardPage.down} ${fmtPct(Math.abs(netEquityDelta), 1)} ${t.dashboardPage.thisMonth}`);
     }
-    if (monthlyBudget > 0 && totalSpent > 0) {
-      const usagePct = (totalSpent / monthlyBudget) * 100;
-      parts.push(`${t.dashboardPage.youveUsed} ${usagePct.toFixed(0)}% ${t.dashboardPage.ofSpendingBudget}`);
+    if (monthlyBudget > 0 && currentMonthSpending > 0) {
+      const usagePct = (currentMonthSpending / monthlyBudget) * 100;
+      parts.push(`${t.dashboardPage.youveUsed} ${fmtPct(usagePct, 0)} ${t.dashboardPage.ofSpendingBudget}`);
     }
     return parts.length ? parts.join('. ') + '.' : t.dashboardPage.setupPrompt;
-  }, [netEquityDelta, monthlyBudget, totalSpent, t]);
+  }, [netEquityDelta, monthlyBudget, currentMonthSpending, t, fmtPct]);
 
   // ── Render ──
   return (
     <div className="space-y-6 md:space-y-7">
       {/* Hero header */}
-      <header data-tour="dashboard-hero" className="max-w-4xl">
+      <header className="max-w-4xl">
         <div className="text-[12px] uppercase tracking-[0.16em] font-semibold mb-3" style={{ color: 'var(--accent)' }}>
           {profile.name ? `${t.dashboardPage.goodAfternoon}, ${profile.name}` : t.dashboardPage.goodAfternoon}
         </div>
@@ -410,8 +418,11 @@ const DashboardPage: React.FC = () => {
       {/* History highlights — glanceable payoff from the accumulated snapshots */}
       <HistoryInsights />
 
+      {/* One message at a time: the example numbers first. */}
+      <ExampleNumbersNotice />
+
       {/* Defaults nudge — market assumptions still untuned. Dismissable for good. */}
-      {defaultAssumptions > 0 && !assumptionsNudgeDismissed && (
+      {!examples.any && defaultAssumptions > 0 && !assumptionsNudgeDismissed && (
         <div
           className="flex items-center justify-between gap-3 px-4 py-3 rounded-[var(--radius-md)] border text-[13px]"
           style={{ background: 'var(--warning-bg)', borderColor: 'color-mix(in srgb, var(--warning) 30%, transparent)', color: 'var(--warning)' }}
@@ -453,12 +464,12 @@ const DashboardPage: React.FC = () => {
         <BalanceCheckCard />
 
         {/* ─── HERO: Net Equity (span 7, row 1) ─── */}
-        <Card variant="hero" padding="lg" className="md:col-span-7 md:row-span-2 flex flex-col">
+        <Card variant="hero" padding="lg" className="md:col-span-12 lg:col-span-7 flex flex-col">
           <div className="flex items-start justify-between gap-3">
-            <SectionLabel icon={<TrendingUp />}>{t.totalEquity}</SectionLabel>
+            <SectionLabel as="h2" icon={<TrendingUp />}>{t.totalEquity}</SectionLabel>
             {netEquityDelta !== null && (
               <DeltaChip tone={netEquityDelta >= 0 ? 'positive' : 'negative'} showArrow>
-                {formatSignedPct(netEquityDelta)} MoM
+                {fmtSignedPct(netEquityDelta)} MoM
               </DeltaChip>
             )}
           </div>
@@ -483,17 +494,19 @@ const DashboardPage: React.FC = () => {
           <div className="mt-5 flex gap-6 flex-wrap">
             <div className="pl-3 border-l-2" style={{ borderColor: 'color-mix(in srgb, var(--accent) 60%, transparent)' }}>
               <div className="text-[16px] font-semibold tabular-nums">
-                {netWorthSeries.length >= 2
-                  ? formatCurrency(netWorthSeries[netWorthSeries.length - 1].value - netWorthSeries[0].value)
+                {changeStart
+                  ? formatCurrency(netWorthSeries[netWorthSeries.length - 1].value - changeStart.value)
                   : '—'}
               </div>
               <div className="text-[10px] uppercase tracking-[0.1em] mt-1" style={{ color: 'var(--text-3)' }}>
-                {t.dashboardPage.change12mo}
+                {changeStart && changeStart !== netWorthSeries[0]
+                  ? t.historyFill.changeSince.replace('{month}', fmtDate(parse(changeStart.monthKey, 'yyyy-MM', new Date()), 'MMM yyyy', { locale: dateLocale }))
+                  : t.dashboardPage.change12mo}
               </div>
             </div>
             <div className="pl-3 border-l-2" style={{ borderColor: 'color-mix(in srgb, var(--accent) 60%, transparent)' }}>
               <div className="text-[16px] font-semibold tabular-nums" style={{ color: 'var(--positive)' }}>
-                +{growthReturnRate.toFixed(1)}%
+                +{fmtPct(growthReturnRate, 1)}
               </div>
               <div className="text-[10px] uppercase tracking-[0.1em] mt-1" style={{ color: 'var(--text-3)' }}>
                 {t.dashboardPage.expectedReturn}
@@ -538,55 +551,38 @@ const DashboardPage: React.FC = () => {
               </div>
             </div>
             <HeroChart
-              history={netWorthSeries.map(p => ({ label: fmtDate(parse(p.monthKey, 'yyyy-MM', new Date()), 'MMM yy'), value: p.value, estimated: p.estimated }))}
+              history={netWorthSeries.map(p => ({ label: fmtDate(parse(p.monthKey, 'yyyy-MM', new Date()), 'MMM yy'), value: p.incomplete ? null : p.value, incomplete: p.incomplete ? p.value : null, estimated: p.estimated }))}
+              incompleteName={t.historyFill.incomplete}
               formatCurrency={formatCurrency}
             />
-          </div>
-        </Card>
-
-        {/* ─── Monthly Residual ─── */}
-        <Card padding="md" className="md:col-span-5 flex flex-col" glow="positive">
-          <div className="flex items-start justify-between gap-3">
-            <SectionLabel icon={<Receipt />}>{t.dashboardPage.monthlyResidual}</SectionLabel>
-            {incomeDelta !== null && (
-              <DeltaChip tone={incomeDelta >= 0 ? 'positive' : 'negative'} size="sm">
-                {formatSignedPct(incomeDelta)}
-              </DeltaChip>
-            )}
-          </div>
-          <div className="font-semibold tracking-[-0.02em] leading-none mt-3 text-[32px]" style={{ color: totalResidual < 0 ? 'var(--negative)' : 'var(--text-1)' }}>
-            {formatCurrency(totalResidual)}
-          </div>
-          <div className="text-[12px] mt-2" style={{ color: 'var(--text-3)' }}>
-            {t.dashboardPage.afterFixedExpenses}
+            <HistoryGapNote months={netWorthSeries.map(p => p.monthKey)} className="mt-2" />
           </div>
         </Card>
 
         {/* ─── Can Spend with burn-rate chart ─── */}
-        <Card padding="md" className="md:col-span-5" glow="accent">
-          <div className="flex items-start justify-between gap-3">
-            <SectionLabel icon={<Wallet />}>{t.canSpend}</SectionLabel>
-            <DeltaChip tone="accent" size="sm">{formatCurrency(Math.round(dailyBudget))}/d</DeltaChip>
+        <Card padding="md" className="md:col-span-12 lg:col-span-5 flex flex-col" glow="accent">
+          <SectionLabel as="h2" icon={<Wallet />}>{left.label}</SectionLabel>
+          {left.figures ? (
+            <div className="mt-3"><LeftToSpendFigures left={left} figures={left.figures} valueClassName="text-[28px] xl:text-[40px] font-semibold" tag={exampleTag} /></div>
+          ) : <>
+          <div data-selectable className="font-semibold tracking-[-0.02em] leading-none mt-3 text-[40px]" style={{ color: left.over ? 'var(--negative)' : 'var(--text-1)' }}>
+            {left.value}
           </div>
-          <div className="font-semibold tracking-[-0.02em] leading-none mt-3 text-[32px]">
-            {formatCurrency(recommendedSpending)}
-          </div>
-          <div className="text-[12px] mt-2" style={{ color: 'var(--text-3)' }}>
-            {t.dashboardPage.recommendedSpendingLabel}
-            {spendingDelta !== null && (
-              <span className="ml-2">
-                · {formatSignedPct(spendingDelta)} {t.vsLastMonth}
-              </span>
-            )}
-          </div>
+          <div className="text-[14px] mt-2.5" style={{ color: 'var(--text-2)' }}>{left.sub}{exampleTag}</div>
+          </>}
+          {spendingDelta !== null && left.kind !== 'plan' && (
+            <div className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>
+              {fmtSignedPct(spendingDelta)} {t.vsLastMonth}
+            </div>
+          )}
           <div className="mt-4 rounded-[8px] border p-3" style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}>
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center justify-between flex-wrap gap-x-3 gap-y-1.5 mb-2">
               <div className="flex gap-3 text-[10px] uppercase tracking-[0.1em]" style={{ color: 'var(--text-3)' }}>
                 <span><span className="inline-block w-2 h-0.5 mr-1.5 align-middle" style={{ background: 'var(--accent)' }} /> {t.dashboardPage.actual}</span>
                 <span><span className="inline-block w-2 h-px mr-1.5 align-middle border-t border-dashed" style={{ borderColor: 'var(--text-3)' }} /> {t.dashboardPage.idealPace}</span>
               </div>
-              {overshoot > 0 && (
-                <DeltaChip tone="warning" size="sm">+{formatCurrency(overshoot)}</DeltaChip>
+              {left.kind === 'now' && overshoot > 0 && (
+                <DeltaChip tone="warning" size="sm">{t.dashboardPage.paceOver.replace('{amount}', formatCurrency(Math.round(overshoot)))}</DeltaChip>
               )}
             </div>
             <BurnRateChart
@@ -599,16 +595,16 @@ const DashboardPage: React.FC = () => {
             />
             <div className="mt-1 flex justify-between text-[10px]" style={{ color: 'var(--text-3)' }}>
               <span>{t.dashboardPage.dayOne}</span>
-              <span style={{ color: 'var(--accent)' }}>{t.today} · {burnRate.todayIdx + 1}</span>
+              {left.kind === 'now' && <span style={{ color: 'var(--accent)' }}>{t.today} · {burnRate.todayIdx + 1}</span>}
               <span style={{ color: overshoot > 0 ? 'var(--warning)' : 'var(--text-3)' }}>{t.dashboardPage.day} {burnRate.total}</span>
             </div>
           </div>
         </Card>
 
         {/* ─── Budget Health (span 7, row 3) ─── */}
-        <Card padding="lg" className="md:col-span-7">
+        <Card padding="lg" className="md:col-span-12 lg:col-span-7">
           <div className="flex items-center justify-between gap-3 mb-5">
-            <SectionLabel icon={<Wallet />}>{t.budgetHealth}</SectionLabel>
+            <SectionLabel as="h2" icon={<Wallet />}>{t.budgetHealth}</SectionLabel>
             {conservativeMode && <DeltaChip tone="warning" size="sm">{t.dashboardPage.conservative}</DeltaChip>}
           </div>
 
@@ -625,7 +621,7 @@ const DashboardPage: React.FC = () => {
               <div className="text-[24px] font-semibold tabular-nums">{formatCurrency(effectiveIncome)}</div>
               <div className="mt-1">
                 <DeltaChip tone={incomeDiff >= 0 ? 'positive' : 'negative'} size="sm">
-                  {formatSignedPct(incomeDiff)} {t.vsAvg}
+                  {fmtSignedPct(incomeDiff)} {t.vsAvg}
                 </DeltaChip>
               </div>
             </div>
@@ -638,40 +634,31 @@ const DashboardPage: React.FC = () => {
           >
             {budgetUsedPct > 0 && <div style={{ width: `${budgetUsedPct}%`, background: 'var(--teal)' }} />}
             {savingPct > 0 && <div style={{ width: `${savingPct}%`, background: 'var(--brass)' }} />}
-            {spentPct > 0 && <div style={{ width: `${spentPct}%`, background: 'var(--warning)' }} />}
+            {spentPct > 0 && <div style={{ width: `${spentPct}%`, background: 'var(--slate)' }} />}
             {availablePct > 0 && <div style={{ width: `${availablePct}%`, background: 'var(--positive)' }} />}
           </div>
+          {left.reason && <div className="mt-2 text-[13px]" style={{ color: 'var(--negative)' }}>{left.reason}</div>}
 
           <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <LegendItem dot="var(--teal)" name={t.fixedCosts} value={formatCurrency(budgetFixed)} pct={`${budgetUsedPctRaw.toFixed(1)}%`} />
+            <LegendItem dot="var(--teal)" name={t.fixedCosts} value={formatCurrency(budgetFixed)} pct={fmtPct(budgetUsedPctRaw, 1)} />
             {budgetSaving > 0 && (
-              <LegendItem dot="var(--brass)" name={t.budgetPage.savingSlice} value={formatCurrency(budgetSaving)} pct={`${savingPctRaw.toFixed(1)}%`} />
+              <LegendItem dot="var(--brass)" name={t.budgetPage.savingSlice} value={formatCurrency(budgetSaving)} pct={fmtPct(savingPctRaw, 1)} />
             )}
-            <LegendItem dot="var(--warning)" name={t.monthSpent} value={formatCurrency(totalSpent)} pct={`${spentPctRaw.toFixed(1)}%`} />
+            <LegendItem dot="var(--slate)" name={t.monthSpent} value={formatCurrency(currentMonthSpending)} pct={fmtPct(spentPctRaw, 1)} />
             <LegendItem
               dot="var(--positive)"
-              name={t.remainingBudget}
-              value={formatCurrency(remainingBudget)}
-              pct={`${remainingPctRaw.toFixed(1)}%`}
-              valueColor={remainingBudget >= 0 ? 'var(--positive)' : 'var(--negative)'}
+              name={left.label}
+              value={formatCurrency(left.left)}
+              pct={fmtPct(remainingPctRaw, 1)}
+              valueColor={left.over ? 'var(--negative)' : 'var(--positive)'}
             />
-          </div>
-
-          <div className="mt-5 pt-4 border-t flex justify-between items-center" style={{ borderColor: 'var(--border)' }}>
-            <div className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--text-2)' }}>
-              <Zap size={12} />
-              {t.dashboardPage.todaysRunningBalance}
-            </div>
-            <DeltaChip tone={todayBalance >= 0 ? 'positive' : 'negative'}>
-              {todayBalance >= 0 ? '+' : ''}{formatCurrency(todayBalance)}
-            </DeltaChip>
           </div>
         </Card>
 
         {/* ─── Asset Allocation (span 5, row 3) ─── */}
-        <Card padding="lg" className="md:col-span-5">
+        <Card padding="lg" className="md:col-span-12 lg:col-span-5">
           <div className="flex items-center justify-between gap-3 mb-5">
-            <SectionLabel icon={<Home />}>{t.assetAllocation}</SectionLabel>
+            <SectionLabel as="h2" icon={<Home />}>{t.assetAllocation}</SectionLabel>
             <DeltaChip tone="muted" size="sm">{assetRows.length} {t.dashboardPage.holdings}</DeltaChip>
           </div>
 
@@ -687,7 +674,7 @@ const DashboardPage: React.FC = () => {
                 const head = nonZero.slice(0, 4);
                 const rest = nonZero.slice(4);
                 const strip = rest.length
-                  ? [...head, { label: t.dashboardPage.other, value: rest.reduce((s, r) => s + r.value, 0), color: 'var(--text-dim)' }]
+                  ? [...head, { label: t.dashboardPage.other, value: rest.reduce((s, r) => s + r.value, 0), color: 'var(--chart-6)' }]
                   : head;
                 return (
                   <div className="flex h-[30px] rounded-[4px] overflow-hidden border border-[var(--rule)]">
@@ -698,10 +685,10 @@ const DashboardPage: React.FC = () => {
                         <div
                           key={i}
                           className="flex items-center justify-center font-mono text-[10px]"
-                          style={{ width: `${pct}%`, background: r.color, color: 'var(--bg-page)' }}
+                          style={{ width: `${pct}%`, background: r.color, color: textOnFill(r.color) }}
                           title={r.label}
                         >
-                          {pct >= 10 ? `${pct.toFixed(0)}%` : ''}
+                          {pct >= 10 ? fmtPct(pct, 0) : ''}
                         </div>
                       );
                     })}
@@ -719,7 +706,7 @@ const DashboardPage: React.FC = () => {
                     >
                       <span className="inline-block w-2 h-2 rounded-[2px]" style={{ background: row.color }} />
                       <span className="truncate" style={{ color: 'var(--text-1)' }}>{row.label}</span>
-                      <span className="text-[10px] tabular-nums" style={{ color: 'var(--text-3)' }}>{pct.toFixed(0)}%</span>
+                      <span className="text-[10px] tabular-nums" style={{ color: 'var(--text-3)' }}>{fmtPct(pct, 0)}</span>
                       <span className="font-mono font-medium tabular-nums">{formatCurrency(Math.round(row.value))}</span>
                     </div>
                   );
@@ -739,7 +726,7 @@ const DashboardPage: React.FC = () => {
         {/* ─── Insight cards row (4 + 4 + 4) ─── */}
 
         {/* Insight 1 — Monthly investment bars */}
-        <Card padding="md" className="md:col-span-4" glow="positive">
+        <Card padding="md" className="md:col-span-6 lg:col-span-4" glow="positive">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div
@@ -748,12 +735,12 @@ const DashboardPage: React.FC = () => {
               >
                 <ArrowUpRight size={18} />
               </div>
-              <SectionLabel>{t.dashboardPage.monthlyInvestment}</SectionLabel>
+              <SectionLabel as="h2">{t.dashboardPage.monthlyInvestment}</SectionLabel>
               <div className="text-[24px] font-bold tracking-[-0.02em] leading-none mt-2">
                 {formatCurrency(plannedMonthlySaving + planPaydown)}
               </div>
               <div className="text-[11px] mt-1" style={{ color: 'var(--text-3)' }}>
-                {format(currentMonth, 'MMM', { locale: dateLocale })} · {Math.round(monthSavingsTargetPercent)}% {t.dashboardPage.savingsRate}
+                {format(currentMonth, 'MMM', { locale: dateLocale })} · {fmtPct(monthSavingsTargetPercent, 0)} {t.dashboardPage.savingsTarget}
               </div>
             </div>
           </div>
@@ -767,7 +754,7 @@ const DashboardPage: React.FC = () => {
         </Card>
 
         {/* Insight 2 — Top categories MoM */}
-        <Card padding="md" className="md:col-span-4" glow="warning">
+        <Card padding="md" className="md:col-span-6 lg:col-span-4" glow="warning">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div
@@ -776,7 +763,7 @@ const DashboardPage: React.FC = () => {
               >
                 <BarChart3 size={18} />
               </div>
-              <SectionLabel>{t.dashboardPage.topCategories}</SectionLabel>
+              <SectionLabel as="h2">{t.dashboardPage.topCategories}</SectionLabel>
               <div className="text-[13px] mt-2" style={{ color: 'var(--text-2)' }}>
                 {t.dashboardPage.vsLastMonth}
               </div>
@@ -791,19 +778,18 @@ const DashboardPage: React.FC = () => {
           ) : (
             <div className="mt-4 space-y-2.5 text-[12px]">
               {categoryDeltas.map((row, i) => {
-                const colors = ['var(--warning)', 'var(--accent)', 'var(--pink)', 'var(--positive)', 'var(--text-3)'];
                 return (
                   <div key={i} className="grid items-center gap-2" style={{ gridTemplateColumns: '64px 1fr auto auto' }}>
                     <span className="truncate" style={{ color: 'var(--text-1)' }}>{isCategoryKey(row.category) ? t.categoryLabels[row.category] : row.category}</span>
                     <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg-elev)' }}>
-                      <div style={{ width: `${row.pctOfMax}%`, height: '100%', background: colors[i % colors.length], borderRadius: 999 }} />
+                      <div style={{ width: `${row.pctOfMax}%`, height: '100%', background: categoryMeta(row.category)?.color ?? 'var(--chart-6)', borderRadius: 999 }} />
                     </div>
                     <span className="font-semibold tabular-nums">{formatCurrencyShort(row.value)}</span>
                     {row.deltaPct === null ? (
                       <DeltaChip tone="muted" size="sm">·</DeltaChip>
                     ) : (
                       <DeltaChip tone={row.deltaPct < 0 ? 'positive' : 'negative'} size="sm">
-                        {row.deltaPct > 0 ? '+' : ''}{row.deltaPct.toFixed(0)}%
+                        {fmtSignedPct(row.deltaPct, 0)}
                       </DeltaChip>
                     )}
                   </div>
@@ -814,8 +800,8 @@ const DashboardPage: React.FC = () => {
         </Card>
 
         {/* Insight 3 — 15-year projection */}
-        <Card padding="md" className="md:col-span-4" glow="violet">
-          <div className="flex items-start justify-between gap-2">
+        <Card padding="md" className="md:col-span-12 lg:col-span-4" glow="violet">
+          <div className="flex max-[379px]:flex-wrap items-start justify-between gap-2">
             <div>
               <div
                 className="w-9 h-9 rounded-[8px] grid place-items-center mb-3"
@@ -823,7 +809,7 @@ const DashboardPage: React.FC = () => {
               >
                 <TrendingUp size={18} />
               </div>
-              <SectionLabel>{t.dashboardPage.projection15y}</SectionLabel>
+              <SectionLabel as="h2">{t.dashboardPage.projection15y}</SectionLabel>
               <div className="text-[24px] font-bold tracking-[-0.02em] leading-none mt-2">
                 {formatCurrency(projectionEndValue)}
               </div>
@@ -831,7 +817,7 @@ const DashboardPage: React.FC = () => {
                 {t.dashboardPage.projByPrefix} {projectionEndYear} {t.dashboardPage.projBySuffix}
               </div>
             </div>
-            <DeltaChip tone="violet" size="sm">+{projectionGrowthPct}%</DeltaChip>
+            <DeltaChip tone="violet" size="sm">{fmtSignedPct(projectionGrowthPct, 0)}</DeltaChip>
           </div>
 
           <ProjectionChart points={projection15y.map(p => ({ year: p.year, netWorth: p.total, band: p.band }))} />
@@ -843,12 +829,13 @@ const DashboardPage: React.FC = () => {
           <div className="mt-1.5 flex items-center gap-1.5 text-[10px]" style={{ color: 'var(--text-3)' }}>
             <span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--accent)', opacity: 0.25 }} />{t.forecastPage.band}
           </div>
+          <SpouseAssumedNote className="mt-1.5 text-[10px]" />
         </Card>
 
         {/* ─── Monthly cashflow (span 12) ─── */}
         <Card padding="md" className="md:col-span-12">
           <div className="flex items-start justify-between gap-3 mb-1">
-            <SectionLabel icon={<Receipt />}>{t.charts.cashflowTitle}</SectionLabel>
+            <SectionLabel as="h2" icon={<Receipt />}>{t.charts.cashflowTitle}</SectionLabel>
             <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>{t.charts.cashflowSub}</span>
           </div>
           <div className="h-[240px] w-full mt-2">
@@ -871,7 +858,7 @@ const DashboardPage: React.FC = () => {
               >
                 <LifeBuoy size={18} />
               </div>
-              <SectionLabel>{t.dashboardPage.emergencyFund}</SectionLabel>
+              <SectionLabel as="h2">{t.dashboardPage.emergencyFund}</SectionLabel>
               {totalFixedExpenses <= 0 ? (
                 <div className="text-[13px] mt-2" style={{ color: 'var(--text-3)' }}>
                   {t.dashboardPage.addFixedExpenses}
@@ -921,7 +908,7 @@ const DashboardPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setBufferDialogOpen(true)}
-                    className="text-[11px] font-semibold px-3 py-1.5 rounded-[8px] text-[var(--forest)] bg-[color-mix(in_srgb,var(--forest)_12%,transparent)] hover:bg-[color-mix(in_srgb,var(--forest)_20%,transparent)] transition-colors"
+                    className="text-[11px] font-semibold px-3 py-1.5 rounded-[8px] text-[var(--forest-light)] bg-[color-mix(in_srgb,var(--forest)_12%,transparent)] hover:bg-[color-mix(in_srgb,var(--forest)_20%,transparent)] transition-colors"
                   >
                     {t.dashboardPage.bufferAddButton}
                   </button>
@@ -955,7 +942,7 @@ const DashboardPage: React.FC = () => {
               >
                 <Scale size={18} />
               </div>
-              <SectionLabel>{t.dashboardPage.debtToIncome}</SectionLabel>
+              <SectionLabel as="h2">{t.dashboardPage.debtToIncome}</SectionLabel>
               {grossAnnualIncome <= 0 ? (
                 <div className="text-[13px] mt-2" style={{ color: 'var(--text-3)' }}>
                   {t.dashboardPage.addSalary}
@@ -963,14 +950,14 @@ const DashboardPage: React.FC = () => {
               ) : (
                 <>
                   <div className="text-[24px] font-bold tracking-[-0.02em] leading-none mt-2">
-                    {debtToIncome.ratio.toFixed(1)}× / {debtToIncome.cap}×
+                    {fmtRatio(debtToIncome.ratio)}× / {debtToIncome.cap}×
                   </div>
                   <div className="text-[11px] mt-1" style={{ color: 'var(--text-3)' }}>
                     {formatCurrency(myDebt + capacityDebt)} {t.dashboardPage.debtWord} · {t.dashboardPage.gross} {formatCurrency(grossAnnualIncome)}
                   </div>
                   {hasCoOwners && (
                     <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-3)' }}>
-                      {t.ownership.bankSees.replace('{x}', debtToIncomeFullLoan.ratio.toFixed(1))}
+                      {t.ownership.bankSees.replace('{x}', fmtRatio(debtToIncomeFullLoan.ratio))}
                     </div>
                   )}
                 </>
@@ -995,7 +982,7 @@ const DashboardPage: React.FC = () => {
               <ProgressBar
                 pct={(debtToIncome.ratio / debtToIncome.cap) * 100}
                 color={debtToIncome.status === 'high'
-                  ? 'var(--negative)'
+                  ? 'var(--rust)'
                   : debtToIncome.status === 'moderate' ? 'var(--warning)' : 'var(--positive)'}
                 className="mt-4"
               />
@@ -1016,7 +1003,7 @@ const DashboardPage: React.FC = () => {
         {/* ─── Recent Transactions (span 12) ─── */}
         <Card padding="none" className="md:col-span-12">
           <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-3 border-b flex-wrap" style={{ borderColor: 'var(--border)' }}>
-            <SectionLabel icon={<Receipt />}>{t.recentTransactions}</SectionLabel>
+            <SectionLabel as="h2" icon={<Receipt />}>{t.recentTransactions}</SectionLabel>
             <div className="flex gap-1.5">
               <FilterPill active={filter === 'all'} onClick={() => setFilter('all')}>
                 {t.dashboardPage.all}
@@ -1060,17 +1047,17 @@ const DashboardPage: React.FC = () => {
                     <div className="min-w-0">
                       <div className="text-[14px] font-medium truncate">{txDisplayName(tx, labelRules)}</div>
                       <div className="text-[11px] flex items-center gap-2" style={{ color: 'var(--text-3)' }}>
-                        {format(date, 'EEEE, dd MMM', { locale: dateLocale })}
+                        {format(date, 'EEE d. MMM', { locale: dateLocale })}
                         <AccountBadge tx={tx} size="xs" />
                       </div>
                     </div>
                     {tx.category && (
                       <DeltaChip tone={isIncome ? 'positive' : 'muted'} size="sm">
-                        {tx.category}
+                        {isCategoryKey(tx.category) ? t.categoryLabels[tx.category] : tx.category}
                       </DeltaChip>
                     )}
                     <span className="text-[14px] font-semibold tabular-nums shrink-0" style={{ color: isIncome ? 'var(--positive)' : 'var(--negative)' }}>
-                      {isIncome ? '+' : '−'}{formatCurrency(tx.amount)}
+                      {isIncome ? '+' : '−'}{formatExact(tx.amount)}
                     </span>
                   </button>
                 );
@@ -1103,27 +1090,30 @@ const DashboardPage: React.FC = () => {
 
 function HeroChart({
   history,
+  incompleteName,
   formatCurrency,
 }: {
-  history: { label: string; value: number; estimated: boolean }[];
+  /** `incomplete` holds the figure of a month that lacks debt or an own share, apart from the line. */
+  history: { label: string; value: number | null; incomplete: number | null; estimated: boolean }[];
+  incompleteName: string;
   formatCurrency: (n: number) => string;
 }) {
   if (history.length < 2) {
     return <div className="h-[160px] grid place-items-center text-[12px]" style={{ color: 'var(--text-3)' }}>—</div>;
   }
-  const values = history.map(p => p.value);
+  const values = history.map(p => p.value ?? p.incomplete ?? 0);
   const min = Math.min(...values);
   const max = Math.max(...values);
   const pad = (max - min || 1) * 0.14;
   const lastI = history.length - 1;
-  const last = history[lastI];
+  const lastValue = history[lastI].value ?? 0;
   // Clean, rounded value for the NOW marker (drops a trailing ,00 / .00).
   const fmtNice = (v: number) => formatCurrency(Math.round(v)).replace(/[.,]00(?=\D*$)/, '');
 
   return (
     <div className="w-full h-[160px]">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={history} margin={{ top: 12, right: 64, left: 8, bottom: 8 }}>
+        <AreaChart data={history} margin={{ top: 12, right: 20 + 7 * fmtNice(lastValue).length, left: 8, bottom: 8 }}>
           <defs>
             <linearGradient id="heroAreaGrad" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={CHART.forestLight} stopOpacity={0.1} />
@@ -1147,10 +1137,10 @@ function HeroChart({
             isAnimationActive={false}
             dot={(props) => {
               const { cx, cy, index, payload } = props as {
-                cx: number; cy: number; index: number; payload: { estimated: boolean };
+                cx: number; cy: number; index: number; payload: { estimated: boolean; value: number | null };
               };
               // The final (NOW) point is drawn by the ReferenceDot below.
-              if (index === lastI) return <g key={`d-${index}`} />;
+              if (index === lastI || payload.value === null) return <g key={`d-${index}`} />;
               const est = payload.estimated;
               return (
                 <circle
@@ -1165,16 +1155,28 @@ function HeroChart({
             }}
             activeDot={{ r: 5, fill: CHART.forestLight, stroke: CHART.bgCard, strokeWidth: 2 }}
           />
+          <Area
+            name={incompleteName}
+            type="monotone"
+            dataKey="incomplete"
+            stroke={CHART.textDim}
+            strokeWidth={2}
+            strokeDasharray="4 4"
+            fill="none"
+            isAnimationActive={false}
+            dot={{ r: 3.5, fill: CHART.bgCard, stroke: CHART.textDim, strokeWidth: 1.5, strokeDasharray: '0' }}
+            activeDot={{ r: 5, fill: CHART.textDim, stroke: CHART.bgCard, strokeWidth: 2 }}
+          />
           {/* NOW marker — filled dot with a ring + persistent value label */}
           <ReferenceDot
-            x={last.label}
-            y={last.value}
+            x={history[lastI].label}
+            y={lastValue}
             r={6}
             fill={CHART.forestLight}
             stroke={CHART.bgCard}
             strokeWidth={4}
             label={{
-              value: fmtNice(last.value),
+              value: fmtNice(lastValue),
               position: 'right',
               fill: CHART.text1,
               fontSize: 12,
@@ -1220,7 +1222,7 @@ function BurnRateChart({
   const projWillOvershoot = overshootValue > 0 && lastActual > 0;
 
   return (
-    <div className="w-full h-[80px]">
+    <div className="w-full h-[80px] lg:h-[230px]">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={data} margin={{ top: 4, right: 4, left: 4, bottom: 2 }}>
           <defs>

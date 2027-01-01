@@ -13,6 +13,7 @@ let dataDir;
 let server;
 let base;
 let rows = [];
+let linkedAccounts;
 const savedDataDir = process.env.DATA_DIR;
 
 beforeAll(async () => {
@@ -21,7 +22,7 @@ beforeAll(async () => {
   delete require.cache[require.resolve('./bank.js')];
   delete require.cache[require.resolve('./index.js')];
   const bank = require('./bank.js');
-  bank.fetchMappedTransactions = async () => ({ rows, synced: [], accountTypes: {} });
+  bank.fetchMappedTransactions = async () => ({ rows, synced: [], accountTypes: {}, linkedAccounts });
   const app = require('./index.js');
   server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -80,5 +81,19 @@ describe('a bank row stored under a numeric and a tagged ref', () => {
     rows = [numeric];
     await sync();
     expect((await storedIds()).ids).toEqual([tagged.id]);
+  });
+});
+
+// Two accounts with no number and equal payments under one reference: only the
+// list of linked accounts says the stored row is the other account's.
+describe('one reference on two linked accounts', () => {
+  it('keeps both rows when one account sends nothing this time', async () => {
+    const stored = { id: 'eb-dddd4444-1', date: '2026-12-03', description: 'Fee', amount: 49, kind: 'expense', account: 'dddd4444:b' };
+    const res = await fetch(`${base}/api/data`);
+    await save({ ...fullFixture(), dailyTransactions: [stored] }, Number(res.headers.get('X-Data-Rev')));
+    rows = [{ ...stored, account: 'dddd4444:a' }];
+    linkedAccounts = ['dddd4444:a', 'dddd4444:b'];
+    const r = await sync();
+    expect(r.dailyTransactions.map((t) => t.account).filter((a) => a?.startsWith('dddd4444:')).sort()).toEqual(['dddd4444:a', 'dddd4444:b']);
   });
 });

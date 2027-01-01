@@ -19,7 +19,7 @@ import { dateFnsLocale } from '../../i18n/locale';
  * `paydownVsPlan`; nothing stored twice. Hidden until ≥2 recorded months exist.
  */
 export default function PaydownVsPlanChart() {
-  const { t, lang, formatCurrency, formatCurrencyShort, balanceSnapshots } = useFinance();
+  const { t, lang, formatCurrencyShort, balanceSnapshots } = useFinance();
   const reduced = useReducedMotion();
   const c = t.charts;
   const dateLocale = dateFnsLocale(lang);
@@ -50,7 +50,7 @@ export default function PaydownVsPlanChart() {
   return (
     <Card padding="none" className="p-5 md:p-7">
       <div className="pb-4 mb-4 border-b border-[var(--border)]">
-        <SectionLabel>{c.paydownTitle}</SectionLabel>
+        <SectionLabel as="h2">{c.paydownTitle}</SectionLabel>
         <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{c.paydownSub}</p>
       </div>
 
@@ -58,7 +58,7 @@ export default function PaydownVsPlanChart() {
         <div>
           <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>{statusLabel}</div>
           <div className="text-[15px] font-mono font-semibold" style={{ color: statusColor }}>
-            {onTrack ? '—' : `${formatCurrency(Math.abs(ahead))}`}
+            {onTrack ? '—' : `${formatCurrencyShort(Math.abs(ahead))}`}
             {!onTrack && months > 0 && (
               <span className="text-[12px] font-normal" style={{ color: 'var(--text-3)' }}> · ≈ {months} {c.paydownMonthsSuffix}</span>
             )}
@@ -66,11 +66,11 @@ export default function PaydownVsPlanChart() {
         </div>
         <div>
           <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>{c.paydownPrincipalPaid}</div>
-          <div className="text-[15px] font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(result.principalPaid)}</div>
+          <div className="text-[15px] font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrencyShort(result.principalPaid)}</div>
         </div>
         <div>
           <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>{c.paydownInterestPaid}</div>
-          <div className="text-[15px] font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(result.interestPaid)}</div>
+          <div className="text-[15px] font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrencyShort(result.interestPaid)}</div>
         </div>
       </div>
 
@@ -80,7 +80,7 @@ export default function PaydownVsPlanChart() {
             <CartesianGrid {...GRID_PROPS} vertical={false} />
             <XAxis dataKey="month" {...AXIS_PROPS} interval="preserveStartEnd" minTickGap={28} />
             <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={84} domain={['auto', 'auto']} />
-            <Tooltip content={<ChartTooltip valueFormatter={formatCurrency} labelFormatter={(l) => String(l)} />} />
+            <Tooltip content={<ChartTooltip valueFormatter={formatCurrencyShort} labelFormatter={(l) => String(l)} />} />
             <Line isAnimationActive={!reduced} name={c.paydownPlan} type="monotone" dataKey="plan" stroke={CHART.rust} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />
             <Line isAnimationActive={!reduced} name={c.paydownActual} type="monotone" dataKey="actual" stroke={CHART.teal} strokeWidth={2} dot={{ r: 2 }} connectNulls={false} />
           </LineChart>

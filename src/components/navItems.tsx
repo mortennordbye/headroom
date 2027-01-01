@@ -86,13 +86,13 @@ export function navKeyForPath(pathname: string): NavItem['key'] | undefined {
 /** The page where each persisted field is edited. A field not listed is a setting. */
 const PAGE_OF_FIELD: Partial<Record<PersistedKey, NavItem['key']>> = {
   income: 'salary', monthlyIncomes: 'salary', payslips: 'salary', jobs: 'salary', salaries: 'salary',
-  bonuses: 'salary', overtime: 'salary', hoursSnapshots: 'salary', taxCard: 'salary', skatteetaten: 'salary', payday: 'salary',
+  bonuses: 'salary', overtime: 'salary', hoursSnapshots: 'salary', billedHours: 'salary', taxCard: 'salary', skatteetaten: 'salary', payday: 'salary',
   fixedExpenses: 'budget', savings: 'budget', savingsMonthOverrides: 'budget', savingsAllocations: 'budget',
   dailyTransactions: 'budget', deletedBankIds: 'budget', deletedBankTombstones: 'budget', accountLabels: 'budget',
   categoryRules: 'budget', labelRules: 'budget', transferRules: 'budget', outlayRules: 'budget',
   categoryBudgets: 'budget', recurringTemplates: 'budget',
   goals: 'dashboard',
-  assets: 'assets', debts: 'assets', netWorthHistory: 'assets', balanceSnapshots: 'assets', holdings: 'assets',
+  assets: 'assets', debts: 'assets', netWorthHistory: 'assets', netWorthHistoryDeductions: 'assets', balanceSnapshots: 'assets', holdings: 'assets',
   loan: 'loan', housingMode: 'loan', homeowner: 'loan', transition: 'loan', residences: 'loan',
   secondHomeScenarios: 'loan', boligAssumptions: 'loan', capacityOverrides: 'loan',
   pension: 'pension',

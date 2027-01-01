@@ -1,26 +1,43 @@
 // Pure builders for the last UI edits the MCP mirrors: residences, second-home
 // scenarios, the borrowing-check inputs, transaction templates, the transaction
-// log's bulk actions and removing an old bank account's rows. Same contract as
+// log's bulk actions, removing an old bank account's rows, the budget
+// suggestions, the balance check and the reminders. Same contract as
 // mcp/mutations.ts: the blob is a clone the builder may change in place, and the
 // result is the before/after diff. Every builder touches one top-level key,
-// except the two that delete transactions: like deleteTransaction they also
+// except confirmBalances (`touched` and the mortgage's balance month) and the
+// two that delete transactions: like deleteTransaction they also
 // record bank-imported rows in `deletedBankIds` and `deletedBankTombstones`,
 // and removeAccountData also drops the account's name from `accountLabels`, as
-// FinanceContext.removeAccountData does.
+// FinanceContext.removeAccountData does. completeMove touches every slice that
+// describes the current home, as FinanceContext.completeMove does.
 
 import type {
   ExportPayload, Residence, PropertyType, DwellingType, TransactionTemplate, DailyTransaction,
 } from '../src/context/FinanceContext';
 import {
-  DEFAULT_SECOND_HOME_SCENARIO, DEFAULT_BOLIG_ASSUMPTIONS, type SecondHomeScenario, type SecondHomeStrategy, type BoligAssumptions,
+  DEFAULT_SECOND_HOME_SCENARIO, DEFAULT_BOLIG_ASSUMPTIONS, HOME_USE_MAX, type SecondHomeScenario, type SecondHomeStrategy, type BoligAssumptions,
 } from '../src/lib/secondHome';
 import { normalizeMonthOrDay } from '../src/lib/dateInput';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
 import { makeId } from '../src/lib/savingsMigration';
+import { DEFAULT_LOAN, DEFAULT_TRANSITION } from '../src/lib/appDefaults';
+import type { LoanType } from '../src/lib/calculations';
+import { osloMonthKey } from '../src/lib/date';
+import { movedFollowers, planMove, refinancedLoanInterest, savingsAdjustment, type MoveError, type MoveInput } from '../src/lib/move';
 import { translations } from '../src/i18n/translations';
 import type { CategoryKey } from '../src/lib/categories';
+import { netWorth } from './derive';
+import { recategorizeAuto, type RecategorizeChange } from '../src/lib/categorize';
+import type { BalanceAge } from '../src/lib/balanceStaleness';
+import { touchPaths } from '../src/lib/provenance';
+import { reminderInputs } from '../src/lib/reminderPush';
+import {
+  ALLOWED_WHEN, DEFAULT_SETTINGS, N_RANGE, WHEN_DEFAULT_N, reminderStatus, wallDay,
+  type ReminderId, type ReminderSetting, type RemindersState, type Wall,
+} from '../src/lib/reminders';
+import { isValidYearMonthDay } from '../src/lib/validators';
 import { diff, type FieldChange } from './util';
-import { removeById, rowChanges, setOpt } from './mutations';
+import { removeById, rowChanges, setFollowers, setOpt } from './mutations';
 
 // ── Residences (Bolig page: «Boligen din» and the home history) ─────────────
 
@@ -118,6 +135,98 @@ export function deleteResidence(blob: ExportPayload, args: { id: string }): Fiel
   return changes;
 }
 
+const MOVE_ERRORS: Record<MoveError, string> = {
+  noHome: 'no such home to sell: soldId must be a home without a move-out date (get_housing view residences). If the home being sold is not in the history, create it first with edit_residences action create',
+  whichHome: 'soldId is required: several homes have no move-out date, or none has. Ask the user which home is sold (get_housing view residences). If it is not in the history, create it first with edit_residences action create',
+  closedSale: 'that home already has a move-out date or sale price, and a move does not change them: give the stored ones (salePrice null keeps the stored price), or create the home being sold if it is another one',
+  address: 'address must not be blank',
+  sameHome: 'the new home has the address of the home being sold: this move is already recorded, or soldId is the wrong home',
+  date: 'moveOutDate and moveInDate must be dates (YYYY-MM or YYYY-MM-DD)',
+  future: 'moveOutDate and moveInDate cannot be after this month: complete the move once it has happened',
+  dateOrder: 'moveOutDate is before the sold home was taken over',
+  salePrice: 'salePrice must be 0 or more, or null when unknown',
+  purchasePrice: 'purchasePrice must be more than 0',
+  loan: 'loanAmount must be 0 or more',
+  priorInterest: 'priorLoanInterest must be 0 or more',
+  notCurrent: 'another home without a move-out date was taken over after the new one, and the app reads the last one taken over as the current home. The history is for homes the user has lived in: ask the user whether to delete the other home from it (delete_record kind residence), or to set its move-out date if they have left it',
+  coOwners: 'the co-owners cannot be carried over: correct them with edit_mortgage action set_co_owners first',
+};
+
+/** The slices a move reads (src/lib/move.ts), as CompleteMoveCard passes them. */
+const moveState = (blob: ExportPayload) => ({
+  residences: blob.residences, assets: blob.assets, homeowner: blob.homeowner, transition: blob.transition ?? DEFAULT_TRANSITION,
+  loan: { ...DEFAULT_LOAN, ...blob.loan }, snapshots: blob.balanceSnapshots, profile: blob.profile, region: blob.region,
+});
+
+/** For the result of a start month set to this year (called before the write): what the old
+ *  terms give for the interest until then, which the page asks the user to confirm. */
+export function refinancingNote(
+  blob: ExportPayload, args: { startDate?: string; priorLoanInterest?: number | null }, monthKey = osloMonthKey(),
+): string | undefined {
+  if (args.startDate === undefined || args.priorLoanInterest !== undefined) return undefined;
+  const suggested = refinancedLoanInterest(moveState(blob), args.startDate, monthKey);
+  return suggested === undefined ? undefined
+    : `the loan now starts this year, so the interest before it no longer counts. If the user refinanced, the stored terms before this write give about ${suggested.amount} kr deductible until then, worked out at ${suggested.ratesPct.map((r) => `${r} %`).join(' and ')} interest (wrong if the user already entered the new loan's rate): ask the user, then set it (edit_mortgage action update_mortgage priorLoanInterest; 0 = there was no loan). It is not stored.`;
+}
+
+/**
+ * Complete the move planned in the transitioning mode, as the Bolig page's
+ * «Fullfør flyttingen» does (planMove, FinanceContext.completeMove). Touches
+ * residences, assets, transition, homeowner, housingMode and an expense that
+ * follows the loan; stored snapshots
+ * stay. Only in the transitioning mode, so a repeated call is refused. The
+ * report has what the page's confirmation shows beside the changes.
+ */
+export function completeMove(
+  blob: ExportPayload, args: Omit<MoveInput, 'moveInDate'> & { moveInDate?: string }, monthKey = osloMonthKey(),
+): { changes: FieldChange[]; report: { changed: FieldChange[]; netWorth: { before: number; after: number }; savingsAdjustment: number | null; priorLoanInterest: number | null; warning?: string } } {
+  if (blob.housingMode !== 'transitioning') {
+    throw new Error('a move is completed from the housing mode "transitioning" (edit_mortgage action set_mode); after a completed move the mode is "homeowner"');
+  }
+  const state = moveState(blob);
+  const { transition } = state;
+  const name = translations[blob.lang ?? 'nb'].ownership.defaultName.replace('{n}', String((blob.assets.coOwners ?? []).length + 1));
+  const plan = planMove(
+    state,
+    { ...args, moveInDate: args.moveInDate ?? args.moveOutDate },
+    monthKey,
+    { residence: makeId('res'), coOwner: { id: makeId('coo'), name } },
+  );
+  if (!plan.ok) throw new Error(MOVE_ERRORS[plan.error]);
+  const adjustment = savingsAdjustment(state, plan, monthKey);
+  const netWorthBefore = Math.round(netWorth(blob, monthKey));
+  const before = (blob.residences ?? []);
+  const changes: FieldChange[] = [];
+  for (const r of plan.residences) {
+    const old = before.find((x) => x.id === r.id);
+    if (old) changes.push(...rowChanges('residences', r.id, old, r));
+    else changes.push(diff(`residences[${r.id}]`, null, r));
+  }
+  blob.residences = plan.residences;
+  const setSlice = <K extends 'assets' | 'transition' | 'homeowner'>(key: K, next: NonNullable<ExportPayload[K]>) => {
+    const prev = (blob[key] ?? {}) as Record<string, unknown>;
+    const after = next as object as Record<string, unknown>;
+    for (const f of new Set([...Object.keys(prev), ...Object.keys(after)])) {
+      if (JSON.stringify(prev[f]) !== JSON.stringify(after[f])) changes.push(diff(`${key}.${f}`, prev[f] ?? null, after[f] ?? null));
+    }
+    blob[key] = next;
+  };
+  setSlice('assets', {
+    ...blob.assets, houseValue: plan.houseValue, houseDebt: plan.houseDebt,
+    ...(blob.assets.coOwners || plan.coOwners.length ? { coOwners: plan.coOwners } : {}),
+  });
+  setSlice('transition', { ...transition, currentHouseValue: plan.houseValue });
+  setSlice('homeowner', plan.homeowner);
+  changes.push(...setFollowers(blob, movedFollowers(blob.fixedExpenses ?? [], plan, blob.debts ?? [], monthKey)));
+  changes.push(diff('housingMode', blob.housingMode, 'homeowner'));
+  blob.housingMode = 'homeowner';
+  return {
+    changes,
+    report: { changed: changes, netWorth: { before: netWorthBefore, after: Math.round(netWorth(blob, monthKey)) }, savingsAdjustment: adjustment, priorLoanInterest: plan.homeowner.priorLoanInterest?.amount ?? null,
+      ...(plan.spouseMarkLost ? { warning: 'the spouse mark is not carried over: one row now holds the share of several co-owners. If it is the spouse, mark it again (edit_mortgage action set_co_owners, spouse true).' } : {}) },
+  };
+}
+
 // ── Second-home scenarios (Bolig page: «Sekundærbolig») ─────────────────────
 
 export const SECOND_HOME_STRATEGIES: readonly SecondHomeStrategy[] = ['rent', 'brrr'];
@@ -127,15 +236,19 @@ export const SCENARIO_NUMBER_KEYS = [
   'purchasePrice', 'dokumentavgiftPct', 'tinglysingsgebyr', 'otherPurchaseCosts', 'equityShare', 'mortgageRatePct',
   'termYears', 'monthlyRent', 'vacancyPct', 'monthlyOperatingCosts', 'deductibleCostsAnnual', 'renovationCost',
   'afterRepairValue', 'refinanceLtvPct', 'arvSizeSqm', 'holdYears', 'annualAppreciationPct', 'saleAgentFeePct',
-  'documentedImprovements', 'marginalWealthTaxPct',
+  'documentedImprovements', 'marginalWealthTaxPct', 'ownSharePct', 'letMonths', 'livedMonths', 'holidayYears',
 ] as const satisfies readonly (keyof SecondHomeScenario)[];
 type ScenarioNumberKey = (typeof SCENARIO_NUMBER_KEYS)[number];
 
-export type ScenarioFields = Partial<Record<ScenarioNumberKey, number>> & {
+export type ScenarioFields = Partial<Record<Exclude<ScenarioNumberKey, 'livedMonths'>, number>>
+  & Pick<Partial<SecondHomeScenario>, 'homeUse' | 'letTerm' | 'letScope' | 'wealthTaxFromBalances'> & {
   name?: string;
   strategy?: SecondHomeStrategy;
+  loanType?: LoanType;
   committed?: boolean;
   arvPostalCode?: string;
+  /** null = back to the start value, as the emptied field in the panel. */
+  livedMonths?: number | null;
 };
 
 /** Apply the panel's inputs: the equity share is clamped to 0-1 and the postcode keeps 4 digits, as the panel does. */
@@ -149,12 +262,22 @@ function applyScenarioFields(s: SecondHomeScenario, f: ScenarioFields): void {
     if (!SECOND_HOME_STRATEGIES.includes(f.strategy)) throw new Error(`strategy must be one of ${SECOND_HOME_STRATEGIES.join(', ')}`);
     s.strategy = f.strategy;
   }
+  if (f.loanType !== undefined) s.loanType = f.loanType;
   if (f.committed !== undefined) s.committed = f.committed;
+  if (f.homeUse !== undefined) s.homeUse = f.homeUse;
+  if (f.letTerm !== undefined) s.letTerm = f.letTerm;
+  if (f.letScope !== undefined) s.letScope = f.letScope;
+  // The user's own rate is used only when the balances are not, so giving a rate turns them off.
+  if (f.wealthTaxFromBalances !== undefined) s.wealthTaxFromBalances = f.wealthTaxFromBalances;
+  else if (f.marginalWealthTaxPct !== undefined && s.wealthTaxFromBalances) s.wealthTaxFromBalances = false;
   if (f.arvPostalCode !== undefined) s.arvPostalCode = f.arvPostalCode.replace(/\D/g, '').slice(0, 4);
   for (const k of SCENARIO_NUMBER_KEYS) {
     const v = f[k];
     if (v === undefined) continue;
+    if (v === null) { delete s.livedMonths; continue; }
     if (!Number.isFinite(v) || (k !== 'annualAppreciationPct' && v < 0)) throw new Error(`${k} must be ${k === 'annualAppreciationPct' ? 'a number' : '0 or more'}`);
+    const max = (HOME_USE_MAX as Partial<Record<ScenarioNumberKey, number>>)[k];
+    if (max !== undefined && v > max) throw new Error(`${k} must be ${max} or less`);
     s[k] = k === 'equityShare' ? Math.min(1, Math.max(0, v)) : v;
   }
 }
@@ -329,6 +452,32 @@ export function setTransactionsCategory(blob: ExportPayload, args: { ids: string
   return changes;
 }
 
+/** Rows the recategorize report lists. */
+const RECATEGORIZE_SAMPLE = 20;
+
+/**
+ * «Kategoriser automatiske på nytt» on the rules card: run the rules again over
+ * the rows with an automatic category. Unlike the ingest work of monthly_work
+ * action run, a confident automatic label is replaced too, so a label a deleted
+ * rule gave goes away. A manual choice never changes. The report counts the rows
+ * and lists the first ones: a new rule can change thousands.
+ */
+export function recategorizeTransactions(blob: ExportPayload): { changes: FieldChange[]; report: { recategorized: number; shown: number; rows: RecategorizeChange[] } } {
+  const found = recategorizeAuto(blob.dailyTransactions ?? [], blob.categoryRules ?? []).changes;
+  const rows = found.slice(0, RECATEGORIZE_SAMPLE);
+  const report = { recategorized: found.length, shown: rows.length, rows };
+  if (found.length === 0) return { changes: [], report };
+  const to = new Map(found.map((c) => [c.id, c.to]));
+  const changes: FieldChange[] = [];
+  blob.dailyTransactions = blob.dailyTransactions.map((tx) => {
+    const category = to.get(tx.id);
+    if (!category) return tx;
+    changes.push(diff(`dailyTransactions[${tx.id}].category`, tx.category ?? null, category));
+    return { ...tx, category };
+  });
+  return { changes, report };
+}
+
 /**
  * Record removed bank-imported rows in `deletedBankIds` and
  * `deletedBankTombstones`, as the app's tracked setter does, so a sync cannot
@@ -389,5 +538,106 @@ export function removeAccountData(blob: ExportPayload, args: { key: string; conn
     blob.accountLabels = rest;
     changes.push(diff(`accountLabels[${args.key}]`, name, null));
   }
+  return changes;
+}
+
+// ── «Vis tips igjen» (Settings page) ─────────────────────────────────────────
+
+/** Show the tips the user hid again, as FinanceContext.restoreDismissedTips does. Touches its three flags. */
+export function showTipsAgain(blob: ExportPayload): FieldChange[] {
+  const shown = { assumptionsNudgeDismissed: false, incomeReminderDismissedMonth: '', conservativeNudgeDismissedMonth: '' };
+  const changes = (Object.keys(shown) as (keyof typeof shown)[]).filter((k) => blob[k]).map((k) => diff(k, blob[k], shown[k]));
+  if (changes.length > 0) Object.assign(blob, shown);
+  return changes;
+}
+
+// ── Budget suggestions («Skjul» on the Budget page's two suggestion boxes) ─
+
+export const SUGGESTION_KINDS = ['recurring', 'link'] as const;
+
+/**
+ * Hide a suggestion for good, as FinanceContext.dismissRecurringSuggestion and
+ * dismissLinkSuggestion do. Only one that shows now can be hidden: `shown` is
+ * the ids get_budget view spending lists.
+ */
+export function dismissSuggestion(
+  blob: ExportPayload, args: { kind: typeof SUGGESTION_KINDS[number]; id: string }, shown: readonly string[],
+): FieldChange[] {
+  const key = args.kind === 'recurring' ? 'dismissedRecurringSuggestions' : 'dismissedLinkSuggestions';
+  const before = blob[key] ?? [];
+  if (before.includes(args.id)) return [];
+  if (!shown.includes(args.id)) throw new Error(`no ${args.kind} suggestion "${args.id}" (shown now: ${shown.join(', ') || 'none'})`);
+  blob[key] = [...before, args.id];
+  return [diff(key, before, blob[key])];
+}
+
+// ── Balance check (the dashboard's «Stemmer» button) ─────────────────────────
+
+/**
+ * Confirm that balances are still right, as BalanceCheckCard's «Stemmer» does:
+ * no value changes, each path is stamped with `month`, and a confirmed mortgage
+ * balance also gets the month as its date.
+ */
+export function confirmBalances(blob: ExportPayload, args: { paths: string[] }, ages: readonly BalanceAge[], month: string): FieldChange[] {
+  for (const path of args.paths) {
+    if (!ages.some((a) => a.path === path)) throw new Error(`no balance "${path}" to confirm (paths: ${ages.map((a) => a.path).join(', ') || 'none'})`);
+  }
+  const before = blob.touched ?? {};
+  const next = touchPaths(before, args.paths, month);
+  const changes: FieldChange[] = [];
+  for (const path of new Set(args.paths)) if (before[path] !== month) changes.push(diff(`touched.${path}`, before[path] ?? null, month));
+  if (next !== before) blob.touched = next;
+  if (args.paths.includes('assets.houseDebt') && blob.homeowner && blob.homeowner.currentMortgageBalanceAsOf !== month) {
+    changes.push(diff('homeowner.currentMortgageBalanceAsOf', blob.homeowner.currentMortgageBalanceAsOf ?? null, month));
+    blob.homeowner = { ...blob.homeowner, currentMortgageBalanceAsOf: month };
+  }
+  return changes;
+}
+
+// ── Reminders (Innstillinger › Påminnelser, and the bell's two buttons) ──────
+
+export interface ReminderFields extends Partial<ReminderSetting> {
+  id: ReminderId;
+  /** 'YYYY-MM-DD', after today; null shows it again. */
+  snoozedUntil?: string | null;
+  skip?: boolean;
+}
+
+/**
+ * Change one reminder, as RemindersCard, and the bell's «Senere» and «Ikke denne gangen»
+ * (snooze to a day, skip this period). A value outside what the page offers is
+ * refused, not clamped. A new `when` without `n` starts at that type's own `n`.
+ */
+export function setReminder(blob: ExportPayload, args: ReminderFields, now: Wall): FieldChange[] {
+  const { id, snoozedUntil, skip, ...given } = args;
+  const { state, sources } = reminderInputs(blob, now);
+  const before = state.items[id] ?? DEFAULT_SETTINGS[id];
+  const changed = Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined)) as Partial<ReminderSetting>;
+  if (Object.keys(changed).length === 0 && snoozedUntil === undefined && !skip) throw new Error('no reminder fields provided');
+  const after: ReminderSetting = { ...before, ...changed };
+  if (after.when !== before.when && given.n === undefined) after.n = WHEN_DEFAULT_N[after.when];
+  if (!ALLOWED_WHEN[id].includes(after.when)) throw new Error(`when for "${id}" is one of: ${ALLOWED_WHEN[id].join(', ')}`);
+  if (given.when === 'afterPayday' && !(sources.payday >= 1)) throw new Error('"afterPayday" needs a payday: set it with edit_income action set_payday first');
+  const [lo, hi] = N_RANGE[after.when];
+  if (!Number.isInteger(after.n) || after.n < lo || after.n > hi) throw new Error(`n for "${after.when}" is a whole number from ${lo} to ${hi}`);
+  const next: RemindersState = { items: { ...state.items }, snoozedUntil: { ...state.snoozedUntil }, skipped: { ...state.skipped } };
+  const changes: FieldChange[] = [];
+  for (const k of Object.keys(after) as (keyof ReminderSetting)[]) {
+    if (before[k] !== after[k]) changes.push(diff(`reminders.items.${id}.${k}`, before[k], after[k]));
+  }
+  if (changes.length > 0) next.items[id] = after;
+  if (snoozedUntil !== undefined && (snoozedUntil ?? undefined) !== state.snoozedUntil[id]) {
+    if (snoozedUntil !== null && (!isValidYearMonthDay(snoozedUntil) || snoozedUntil <= wallDay(now))) throw new Error('snoozedUntil must be a day after today (YYYY-MM-DD)');
+    changes.push(diff(`reminders.snoozedUntil.${id}`, state.snoozedUntil[id] ?? null, snoozedUntil));
+    if (snoozedUntil === null) delete next.snoozedUntil[id];
+    else next.snoozedUntil[id] = snoozedUntil;
+  }
+  if (skip) {
+    const status = reminderStatus(id, state, sources, now);
+    if (!status.due || !status.period) throw new Error(`the "${id}" reminder does not show now, so there is nothing to skip`);
+    changes.push(diff(`reminders.skipped.${id}`, state.skipped[id] ?? null, status.period));
+    next.skipped[id] = status.period;
+  }
+  if (changes.length > 0) blob.reminders = next;
   return changes;
 }

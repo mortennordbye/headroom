@@ -15,11 +15,10 @@
 //
 // This is not a public Nordnet API, so it can change without notice; the CSV
 // import is the fallback.
+import { HOLDINGS_IMPORT_HASH } from './importOpen';
 import { buildBookmarklet, type BookmarkletMessages } from '../bookmarklet/frame';
 import { decodeLinkPayload, readLinkEnvelope } from '../bookmarklet/link';
 import { defaultTarget, MAX_ACCOUNTS, MAX_HOLDINGS, sanitizeHoldingsAccount, type Holding, type HoldingKind, type HoldingsAccount, type HoldingsImport } from './model';
-
-export const HOLDINGS_IMPORT_HASH = 'holdings-import=';
 
 /**
  * Raise this whenever the bookmark's code changes, so an import from an older

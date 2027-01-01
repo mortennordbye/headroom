@@ -18,7 +18,7 @@
         "after": {
           "id": "<new-1>",
           "name": "Funds",
-          "amount": 2565,
+          "amount": 2568,
           "mode": "percent",
           "destinationKind": "portfolio",
           "percent": 10,
@@ -50,7 +50,7 @@
         {
           "id": "<new-1>",
           "name": "Funds",
-          "amount": 2565,
+          "amount": 2568,
           "mode": "percent",
           "destinationKind": "portfolio",
           "percent": 10,

@@ -15,7 +15,7 @@ import { dateFnsLocale } from '../../i18n/locale';
  * per account, matched by id across months. Hidden until ≥2 months with accounts.
  */
 export default function SavingsHistoryChart() {
-  const { t, lang, formatCurrency, formatCurrencyShort, balanceSnapshots } = useFinance();
+  const { t, lang, formatCurrencyShort, balanceSnapshots } = useFinance();
   const reduced = useReducedMotion();
   const c = t.charts;
   const dateLocale = dateFnsLocale(lang);
@@ -44,7 +44,7 @@ export default function SavingsHistoryChart() {
             <CartesianGrid {...GRID_PROPS} vertical={false} />
             <XAxis dataKey="month" {...AXIS_PROPS} interval="preserveStartEnd" minTickGap={28} />
             <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={84} domain={['auto', 'auto']} />
-            <Tooltip content={<ChartTooltip valueFormatter={formatCurrency} labelFormatter={(l) => String(l)} />} />
+            <Tooltip content={<ChartTooltip valueFormatter={formatCurrencyShort} labelFormatter={(l) => String(l)} />} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
             {accounts.map((a, i) => (
               <Line isAnimationActive={!reduced} key={a.id} name={a.name} type="monotone" dataKey={a.id} stroke={SERIES[i % SERIES.length]} strokeWidth={2} dot={{ r: 2 }} />

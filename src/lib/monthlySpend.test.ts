@@ -36,6 +36,13 @@ describe('accountMonthlyTotals', () => {
     expect(rows[0]).toEqual({ key: 'BN-Kredittkort', label: 'BN-Kredittkort', totals: [0, 300, 0], sum: 300 });
   });
 
+  it('leaves out money out categorised as income, like every other spend figure', () => {
+    expect(accountMonthlyTotals([
+      tx({ account: 'a', amount: 499, category: 'income' }),
+      tx({ account: 'a', amount: 100 }),
+    ], {}, months)[0].sum).toBe(100);
+  });
+
   it('excludes income and untagged (manual) rows', () => {
     const rows = accountMonthlyTotals([
       tx({ account: 'a', accountName: 'Card', date: '2026-06-01', amount: 100, kind: 'income' }),

@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { ModalShell } from './ui/ModalShell';
 
@@ -10,16 +10,25 @@ interface ConfirmModalProps {
   onConfirm: () => void;
   onCancel: () => void;
   danger?: boolean;
+  /** Escape, Back and a click outside; default `onCancel`. Return false to keep the dialog open. */
+  onDismiss?: () => void | false;
+  /** Start with the focus on the text, so a key the user is typing answers nothing. */
+  focusText?: boolean;
+  /** Passed to ModalShell. */
+  holdsMonthWork?: boolean;
 }
 
 export default function ConfirmModal({
-  title, message, confirmLabel, cancelLabel, onConfirm, onCancel, danger = true
+  title, message, confirmLabel, cancelLabel, onConfirm, onCancel, danger = true, onDismiss = onCancel, focusText = false, holdsMonthWork,
 }: ConfirmModalProps) {
   const messageId = useId();
+  const textRef = useRef<HTMLParagraphElement>(null);
   return (
     <ModalShell
       title={title}
-      onClose={onCancel}
+      onClose={onDismiss}
+      holdsMonthWork={holdsMonthWork}
+      initialFocus={focusText ? textRef : undefined}
       icon={danger ? <AlertTriangle size={18} className="text-[var(--negative)] shrink-0" /> : undefined}
       describedBy={messageId}
       panelClassName="sm:min-w-[340px] sm:max-w-sm space-y-4"
@@ -34,7 +43,7 @@ export default function ConfirmModal({
           <button
             onClick={onConfirm}
             className={`flex-1 py-2.5 rounded-[6px] text-[13px] font-semibold text-[var(--text)] transition-colors ${
-              danger ? 'bg-[var(--rust)] hover:bg-[var(--rust-dim)]' : 'bg-[var(--forest)] hover:bg-[var(--forest-dim)]'
+              danger ? 'bg-[var(--rust-dim)] hover:bg-[color-mix(in_srgb,var(--rust-dim)_85%,black)]' : 'bg-[var(--forest)] hover:bg-[var(--forest-dim)]'
             }`}
           >
             {confirmLabel}
@@ -42,7 +51,14 @@ export default function ConfirmModal({
         </div>
       }
     >
-      <p id={messageId} className="text-[13px] text-[var(--text-2)] leading-relaxed">{message}</p>
+      <p
+        id={messageId}
+        ref={textRef}
+        tabIndex={focusText ? -1 : undefined}
+        className="text-[13px] text-[var(--text-2)] leading-relaxed outline-none!"
+      >
+        {message}
+      </p>
     </ModalShell>
   );
 }

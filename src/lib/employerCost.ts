@@ -49,7 +49,7 @@ export interface EmployerCostConfig {
 export interface EmployerCostBreakdown {
   gross: number;
   feriepenger: number;       // holiday pay on top of salary (see holidayPayPct)
-  employerPension: number;   // employerPensionPct of gross, on pay up to 12G (OTP cap)
+  employerPension: number;   // employerPensionPct of the pay the plan counts, up to 12G (OTP cap)
   payrollTaxBase: number;    // gross + feriepenger + employerPension
   payrollTax: number;        // payrollTaxBase * payrollTax
   overhead: number;          // overheadAnnual + gross * overheadPct
@@ -75,6 +75,8 @@ export function holidayPayPct(satsPct: number, holidayPayInSalary: boolean): num
  * @param holidayPayInSalary true for Norwegian monthly pay (ferietrekk applies)
  * @param otpCap             cap the pension base at 12G (Norwegian OTP); false
  *                           outside Norway, where the % applies to the whole salary
+ * @param otpLeftOut         pay in `grossAnnual` the pension plan does not count
+ *                           (on-call, see `otpOnCallLeftOut`)
  */
 export function calcEmployerCost(
   grossAnnual: number,
@@ -83,11 +85,13 @@ export function calcEmployerCost(
   holidayPayInSalary = false,
   year = taxYearNow(),
   otpCap = true,
+  otpLeftOut = 0,
 ): EmployerCostBreakdown {
   const gross = Math.max(0, grossAnnual);
   const feriepenger = gross * (holidayPayPct(config.feriepengesatsPct, holidayPayInSalary) / 100);
   const pensionPct = Math.max(0, employerPensionPct);
-  const employerPension = otpCap ? otpAnnualContribution(gross, pensionPct, year) : gross * pensionPct / 100;
+  const pensionPay = Math.max(0, gross - Math.max(0, otpLeftOut));
+  const employerPension = otpCap ? otpAnnualContribution(pensionPay, pensionPct, year) : pensionPay * pensionPct / 100;
   const payrollTaxBase = gross + feriepenger + employerPension;
   const payrollTax = payrollTaxBase * (Math.max(0, config.payrollTaxPct) / 100);
   const overhead = Math.max(0, config.overheadAnnual) + gross * (Math.max(0, config.overheadPct) / 100);
@@ -203,6 +207,7 @@ export function calcBilledRate(
  *   above it:      gross * k0 + cap * otp * (1 + aga) + overheadAnnual,
  *     k0 = k without the otp term,
  * so this solves cost = revenue * (1 - margin) on whichever piece the answer lands.
+ * `otpLeftOut` is as in `calcEmployerCost`: no OTP up to it, and the cap that much higher.
  */
 export function calcFairGross(
   billedHourly: number,
@@ -213,6 +218,7 @@ export function calcFairGross(
   holidayPayInSalary = false,
   year = taxYearNow(),
   otpCap = true,
+  otpLeftOut = 0,
 ): number {
   const revenue = Math.max(0, billedHourly) * Math.max(0, billableHoursPerYear);
   const margin = Math.min(0.95, Math.max(0, targetMarginPct / 100));
@@ -222,8 +228,11 @@ export function calcFairGross(
   const k0 = (1 + pct(holidayPayPct(costConfig.feriepengesatsPct, holidayPayInSalary))) * aga + pct(costConfig.overheadPct);
   const budget = revenue * (1 - margin) - Math.max(0, costConfig.overheadAnnual);
   const cap = otpCap ? otpContributionCap(year) : Infinity;
-  const belowCap = budget / (k0 + otp * aga);
-  const gross = belowCap <= cap ? belowCap : (budget - cap * otp * aga) / k0;
+  const leftOut = Math.max(0, otpLeftOut);
+  const withoutOtp = budget / k0;
+  if (withoutOtp <= leftOut) return Math.max(0, withoutOtp);
+  const belowCap = (budget + leftOut * otp * aga) / (k0 + otp * aga);
+  const gross = belowCap <= cap + leftOut ? belowCap : (budget - cap * otp * aga) / k0;
   return Math.max(0, gross);
 }
 

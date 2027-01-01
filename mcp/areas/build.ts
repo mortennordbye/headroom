@@ -177,18 +177,18 @@ function writeHandler(t: WriteTool) {
       if (args.action === CREATE) {
         const input = { id: kind.newId(), create: true, ...z.strictObject(kind.create).parse(args[kind.name]) };
         const prepared = await kind.prepare?.(input);
-        return run((blob) => kind.build(blob, input, prepared));
+        return run((blob) => kind.build(blob, input, prepared), (_blob, changes) => kind.warn?.(input, changes));
       }
       const { id, ...rest } = z.strictObject(kind.update).parse(args[kind.name]) as Args & { id: string };
       const input = { id, create: false, ...rest };
       const prepared = await kind.prepare?.(input);
-      return run((blob) => kind.build(blob, input, prepared));
+      return run((blob) => kind.build(blob, input, prepared), (_blob, changes) => kind.warn?.(input, changes));
     }
     const a = (t.actions ?? []).find((x) => x.name === args.action)!;
     const input = a.object ? z.strictObject(a.shape ?? {}).parse(args[a.object] ?? {}) : {};
     if (a.call) return guarded(() => a.call!(input));
     const build = (blob: Parameters<NonNullable<typeof a.build>>[0]) => a.build!(blob, input);
-    return run(a.guard ? a.guard(build) : build);
+    return run(a.guard ? a.guard(build) : build, (blob) => a.warn?.(blob));
   };
 }
 
@@ -200,7 +200,7 @@ function singleHandler(t: SingleWriteTool) {
   return (args: Args): Promise<ToolResult> => {
     const input = singleSchema(t).parse(args);
     if (t.call) return guarded(() => t.call!(input));
-    return run((blob) => t.build!(blob, input));
+    return run((blob) => t.build!(blob, input), (_blob, changes) => t.warn?.(changes));
   };
 }
 

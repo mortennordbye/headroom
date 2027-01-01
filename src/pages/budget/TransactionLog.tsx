@@ -4,11 +4,12 @@ import { PlusCircle, Trash2, Edit2, Download, ChevronDown, Wallet, X, ArrowLeftR
 import { useFinance, type TransactionTemplate, type DailyTransaction } from '../../context/FinanceContext';
 import EditModal, { type ModalField } from '../../components/EditModal';
 import EditTransactionModal from '../../components/EditTransactionModal';
+import { counterpartyFields, readCounterparty } from '../../components/counterpartyFields';
 import ConfirmModal from '../../components/ConfirmModal';
 import { AccountBadge } from '../../components/AccountBadge';
 import { Card } from '../../components/ui/Card';
 import { SectionLabel } from '../../components/ui/SectionLabel';
-import { accountGroupKey } from '../../lib/account';
+import { accountGroupKey, savingsAccountNumbers } from '../../lib/account';
 import { cardPayments } from '../../lib/cardBills';
 import { txDisplayName } from '../../lib/labelRules';
 import { buildMatchHaystack, normalizeMatchText } from '../../lib/text';
@@ -18,7 +19,9 @@ import { envelopeKeyForTx } from '../../lib/envelopes';
 import { sumLedgerSpent, endPeriodBalance } from '../../lib/spentTotals';
 import { downloadBlob } from '../../lib/download';
 import { isOneOff, isOutlay, oneOffSpend } from '../../lib/segments';
+import { outlayOwnShare } from '../../lib/outlays';
 import { CHART } from '../../lib/chartColors';
+import { dateFnsLocale } from '../../i18n/locale';
 
 // Old-money category roles, sourced from the shared CHART token mirror (recharts
 // sets these as SVG attributes, which do not resolve CSS var()). Restricted to
@@ -29,7 +32,7 @@ const CHART_COLORS = [
   CHART.forest,
   CHART.rust,
   CHART.forestLight,
-  CHART.textDim, // → "Annet"
+  CHART.other, // → "Annet"
 ];
 
 function getCategoryColor(category: string): string {
@@ -53,6 +56,9 @@ function catColor(category: string): string {
 // persisted (resets on reload).
 let lastAddDefaults: { category: string; kind: 'income' | 'expense' } = { category: '', kind: 'expense' };
 
+/** How many other months a search links to. */
+const MAX_OTHER_MONTHS = 6;
+
 /** A CSV field in double quotes, with inner quotes doubled (RFC 4180). */
 const csvQuote = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
@@ -66,8 +72,8 @@ type Undo = { message: string; onUndo: () => void };
  */
 export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => void }) {
   const {
-    t, lang, currentMonth, dailyData, dailyTransactions, setDailyTransactions, recurringTemplates, setRecurringTemplates,
-    reconciliation, fixedExpenses, accountLabels, accountFilter, internalTransferIds, labelRules, formatCurrency,
+    t, lang, currentMonth, setCurrentMonth, dailyData, dailyTransactions, setDailyTransactions, recurringTemplates, setRecurringTemplates,
+    reconciliation, fixedExpenses, accountLabels, accountFilter, internalTransferIds, labelRules, formatCurrency, savings, assets,
   } = useFinance();
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const openModal = (config: ModalConfig) => setModal(config);
@@ -149,11 +155,15 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
         { key: 'amount', label: t.impact, type: 'number', value: prefill?.amount?.toString() ?? '', placeholder: '0' },
         { key: 'category', label: t.category, type: 'select', value: defaultCategory, options: categoryOptions },
         kindField(defaultKind),
+        ...counterpartyFields(t, savingsAccountNumbers(savings, assets.savingsAccounts ?? [])),
         { key: 'saveTemplate', label: t.budgetPage.saveAsTemplate, type: 'checkbox', value: 'false', hint: t.budgetPage.saveAsTemplateHint },
       ],
       onSave: (vals) => {
         const amount = parsePositiveNumber(vals.amount, lang);
-        if (vals.description.trim() && amount !== null) {
+        const counterparty = readCounterparty(vals);
+        if (counterparty === null) {
+          setModal(prev => prev ? { ...prev, error: t.savingDialog.accountNumberInvalid } : null);
+        } else if (vals.description.trim() && amount !== null) {
           const kind = vals.kind === 'income' ? 'income' : 'expense';
           lastAddDefaults = { category: vals.category.trim(), kind };
           setDailyTransactions([...txRef.current, {
@@ -164,6 +174,7 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
             category: vals.category.trim() || undefined,
             categorySource: vals.category.trim() ? 'manual' : undefined,
             kind,
+            ...(counterparty ? { counterpartyAccountNumber: counterparty } : {}),
           }]);
           if (vals.saveTemplate === 'true') {
             const next = [...templatesRef.current, {
@@ -243,6 +254,14 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
     return env.name ?? fixedExpenses.find(e => e.id === env.expenseIds[0])?.name;
   };
 
+  // What an outlay row counts as: nothing, or the part the employer did not pay back.
+  const outlayTitleFor = (tx: DailyTransaction): string | undefined => {
+    if (!isOutlay(tx)) return undefined;
+    if (tx.kind === 'income') return t.budgetPage.outlayRefundLedger;
+    const own = outlayOwnShare(tx);
+    return own > 0 ? t.budgetPage.outlayOwnShareLedger.replace('{amount}', formatCurrency(own)) : t.budgetPage.outlayLedger;
+  };
+
   // Ledger honors the account filter (transfers stay visible but marked, so the
   // log remains a faithful record of what moved).
   const accountMatch = (tx: DailyTransaction) =>
@@ -273,6 +292,14 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
   const searchCount = query
     ? ledgerDays.reduce((n, day) => n + day.transactions.filter(rowMatch).length, 0)
     : 0;
+
+  // The log shows one month. Tell where else the text is found, newest month first.
+  const monthHits = new Map<string, number>();
+  for (const tx of query ? dailyTransactions : []) {
+    const month = tx.date.slice(0, 7);
+    if (month !== format(currentMonth, 'yyyy-MM') && rowMatch(tx)) monthHits.set(month, (monthHits.get(month) ?? 0) + 1);
+  }
+  const otherMonths = [...monthHits].sort((a, b) => b[0].localeCompare(a[0])).slice(0, MAX_OTHER_MONTHS);
 
   // --- Bulk select / recategorize / delete ---
   const toggleSelect = (id: string) => setSelected(prev => {
@@ -308,18 +335,20 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
       {/* Daily Tracker */}
       <Card padding="none" className="overflow-hidden">
         <div className={`px-5 py-4 md:px-7 md:py-5 flex items-center justify-between ${logOpen ? 'border-b border-[var(--border)]' : ''}`}>
-          <button
-            onClick={() => setLogOpen(o => !o)}
-            aria-expanded={logOpen}
-            className="flex items-center gap-2 min-w-0 group"
-          >
-            <ChevronDown
-              size={15}
-              className="text-[var(--text-2)] transition-transform group-hover:text-[var(--text-1)]"
-              style={{ transform: logOpen ? 'rotate(0deg)' : 'rotate(-90deg)' }}
-            />
-            <SectionLabel>{t.operationalLog}</SectionLabel>
-          </button>
+          <h2 className="min-w-0">
+            <button
+              onClick={() => setLogOpen(o => !o)}
+              aria-expanded={logOpen}
+              className="flex items-center gap-2 min-w-0 group"
+            >
+              <ChevronDown
+                size={15}
+                className="text-[var(--text-2)] transition-transform group-hover:text-[var(--text-1)]"
+                style={{ transform: logOpen ? 'rotate(0deg)' : 'rotate(-90deg)' }}
+              />
+              <SectionLabel>{t.operationalLog}</SectionLabel>
+            </button>
+          </h2>
           <div className="flex items-center gap-2">
             {logOpen && totalSpentThisMonth > 0 && (
               <button
@@ -384,6 +413,21 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
               {t.budgetPage.searchResults.replace('{count}', searchCount.toString())}
             </p>
           )}
+          {otherMonths.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px]" style={{ color: 'var(--text-2)' }}>
+              <span>{t.budgetPage.searchOtherMonths}</span>
+              {otherMonths.map(([month, count]) => (
+                <button
+                  key={month}
+                  type="button"
+                  onClick={() => setCurrentMonth(new Date(`${month}-01T00:00:00`))}
+                  className="px-2.5 py-1.5 rounded-[6px] border border-[var(--border)] text-[var(--accent)] hover:border-[var(--accent)] transition-colors"
+                >
+                  {format(new Date(`${month}-01T00:00:00`), 'MMM yyyy', { locale: dateFnsLocale(lang) })} ({count})
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {query && ledgerDays.length === 0 && (
@@ -424,7 +468,7 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
                     const isTransfer = internalTransferIds.has(tx.id);
                     const onCard = cardRowFor(tx);
                     const isOneOffRow = isOneOff(tx);
-                    const outlayTitle = isOutlay(tx) ? (tx.kind === 'income' ? t.budgetPage.outlayRefundLedger : t.budgetPage.outlayLedger) : undefined;
+                    const outlayTitle = outlayTitleFor(tx);
                     const isPending = Boolean(tx.pending);
                     const isSelected = selected.has(tx.id);
                     return (
@@ -509,7 +553,7 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
                         const isTransfer = internalTransferIds.has(tx.id);
                         const onCard = cardRowFor(tx);
                         const isOneOffRow = isOneOff(tx);
-                        const outlayTitle = isOutlay(tx) ? (tx.kind === 'income' ? t.budgetPage.outlayRefundLedger : t.budgetPage.outlayLedger) : undefined;
+                        const outlayTitle = outlayTitleFor(tx);
                         const isPending = Boolean(tx.pending);
                         const isSelected = selected.has(tx.id);
                         return (

@@ -119,9 +119,9 @@ export function companyRanges(model: CompanyModel, ctx: CompanyContext, gross?: 
   if (!q || rangesUnavailable(model)) return null;
   const flagged = QUICK_GUESS_KEYS.filter((k) => q.uncertain.includes(k) || q.dontKnow.includes(k));
   const mid = outputs(model, ctx, gross);
-  // The swings are measured on the model built from the answers, with the stored levers
+  // The swings are measured on the model built from the answers, with the stored levers, client loss and new hire
   // (the same model as the stored one when there are no hand edits).
-  const build = (a: QuickAnswers) => ({ ...buildModelFromAnswers(a, model, { uncertain: q.uncertain, dontKnow: q.dontKnow }), levers: model.levers });
+  const build = (a: QuickAnswers) => ({ ...buildModelFromAnswers(a, model, { uncertain: q.uncertain, dontKnow: q.dontKnow }), levers: model.levers, ...(model.clientLoss ? { clientLoss: model.clientLoss } : {}), ...(model.hire ? { hire: model.hire } : {}) });
   const base = flagged.length ? outputs(build(q.answers), ctx, gross) : mid;
 
   const rankedBy = mid.fairGross != null ? 'fairGross' : 'keep';

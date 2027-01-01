@@ -1,0 +1,232 @@
+{
+  "id": "simulate-company-hire",
+  "tool": "simulate",
+  "args": {
+    "view": "company",
+    "hire": {
+      "active": true,
+      "groupId": "cg2",
+      "count": 1,
+      "fromMonth": 3,
+      "rampMonths": 2,
+      "onceEach": 150000
+    }
+  },
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "saved": false,
+    "current": {
+      "realCost": 1076997.9437591974,
+      "ownCost": 882186.0923076923,
+      "share": 194811.851451505,
+      "billableHours": 1353.8069999999998,
+      "breakEvenRate": 795.53285199382,
+      "breakEvenUtilizationPct": 62.15182541141204,
+      "overheadPerBillableHour": 149.50283366724904,
+      "meanUtilizationPct": 83.73913043478261,
+      "revenue": 37711320.23294999,
+      "consultingRevenue": 37711320.23294999,
+      "resaleRevenue": 0,
+      "resaleCost": 0,
+      "peopleCost": 25791690.615384616,
+      "linesTotal": 2272350,
+      "depreciation": 0,
+      "pool": 4480672.583384615,
+      "bonus": 1849267.7353318713,
+      "ebit": 7798011.8822335,
+      "marginPct": 20.67817258601316,
+      "interest": 0,
+      "pretax": 7798011.8822335,
+      "tax": 1715562.6140913698,
+      "afterTax": 6082449.26814213,
+      "payout": 0,
+      "kept": 6082449.26814213,
+      "revenuePerFte": 1508452.8093179995,
+      "grossMarginPerFte": 675668.4176442304,
+      "lowestBalance": 752462,
+      "lowestBalanceMonth": 1
+    },
+    "simulated": {
+      "realCost": 1077586.690211942,
+      "ownCost": 882186.0923076923,
+      "share": 195400.59790424956,
+      "billableHours": 1353.8069999999998,
+      "breakEvenRate": 795.9677341097675,
+      "breakEvenUtilizationPct": 62.292029358915755,
+      "overheadPerBillableHour": 152.04956096985487,
+      "meanUtilizationPct": 82.58538829591461,
+      "revenue": 38644904.60000624,
+      "consultingRevenue": 38644904.60000624,
+      "resaleRevenue": 0,
+      "resaleCost": 0,
+      "peopleCost": 26761686.8974359,
+      "linesTotal": 2448724.9999999995,
+      "depreciation": 0,
+      "pool": 4657047.583384614,
+      "bonus": 1808479.0371703028,
+      "ebit": 7626013.665400035,
+      "marginPct": 19.73355541780482,
+      "interest": 0,
+      "pretax": 7626013.665400035,
+      "tax": 1677723.0063880077,
+      "afterTax": 5948290.659012027,
+      "payout": 0,
+      "kept": 5948290.659012027,
+      "revenuePerFte": 1495931.7909679834,
+      "grossMarginPerFte": 675668.4176442304,
+      "lowestBalance": 752462,
+      "lowestBalanceMonth": 1
+    },
+    "delta": {
+      "realCost": 588.7464527445845,
+      "ownCost": 0,
+      "share": 588.7464527445554,
+      "billableHours": 0,
+      "breakEvenRate": 0.43488211594751647,
+      "breakEvenUtilizationPct": 0.14020394750371423,
+      "overheadPerBillableHour": 2.546727302605831,
+      "meanUtilizationPct": -1.1537421388679974,
+      "revenue": 933584.3670562506,
+      "consultingRevenue": 933584.3670562506,
+      "resaleRevenue": 0,
+      "resaleCost": 0,
+      "peopleCost": 969996.2820512839,
+      "linesTotal": 176374.99999999953,
+      "depreciation": 0,
+      "pool": 176374.99999999907,
+      "bonus": -40788.69816156849,
+      "ebit": -171998.2168334648,
+      "marginPct": -0.9446171682083424,
+      "interest": 0,
+      "pretax": -171998.2168334648,
+      "tax": -37839.607703362126,
+      "afterTax": -134158.60913010314,
+      "payout": 0,
+      "kept": -134158.60913010314,
+      "revenuePerFte": -12521.018350016093,
+      "grossMarginPerFte": 0,
+      "lowestBalance": 0
+    },
+    "ranges": {
+      "current": null,
+      "simulated": null,
+      "currentUnavailable": "no quick setup: use edit_company_model action quick_setup",
+      "simulatedUnavailable": "no quick setup: use edit_company_model action quick_setup"
+    },
+    "notes": "ranges (null when rangesUnavailable says why): low / mid / high of keep, keepPct, fairGross, ceilingGross and companyPreBonusMarginPct. Each uncertain or dontKnow answer goes to its low and high value one at a time (dontKnow twice as wide), the swings are combined by root-sum-square, down and up apart; no guesses = zero width. drivers is \"what matters most\": the guesses sorted by how much they move fairGross (down <= 0, up >= 0, kr); rankedBy says \"keep\" when there is no fair salary and the list is sorted by keep instead.",
+    "hire": {
+      "inUse": true,
+      "outlay": {
+        "amount": 306546.5571495193,
+        "year": 2026,
+        "month": 8
+      },
+      "payBack": {
+        "year": 2028,
+        "month": 2,
+        "after": 24
+      },
+      "ebit": {
+        "withHire": 7626013.665400035,
+        "without": 7798011.8822335,
+        "change": -171998.2168334648
+      },
+      "nextYear": 173211.2826884613,
+      "lowestBalance": {
+        "withHire": {
+          "month": 1,
+          "balance": 752462
+        },
+        "without": {
+          "month": 1,
+          "balance": 752462
+        }
+      },
+      "notes": "An estimate for the people in model.hire: pay (or commission) from the first day, the group's pay, rate and billable share, billing that rises evenly from 0 to full in rampMonths, and onceEach kr per person in the first month. It is in every result but scenarios, vsBaseline.baseline, accountsMatch, money.guide and money.pay. In result it is the group __hire (count = FTE over the year) and the cost line __hire-once; neither is a stored row. outlay = the most the company has paid out on them, before bonus and tax (null: never below 0); payBack = the first month from which they have paid for themselves, `after` months from the start (null: not in 36 months); nextYear = what they give in the year after, before bonus. After December the same figures go on, without a client loss. Their holiday pay, bonus and tax are paid the year after, so this year's bank balance does not have them. A guaranteed pay for people on commission is not included."
+    },
+    "simulatedModel": {
+      "mode": "advanced",
+      "groups": [
+        {
+          "id": "cg1",
+          "name": "Consultants",
+          "kind": "delivery",
+          "count": 20,
+          "avgGross": 800000,
+          "billablePct": 85,
+          "hourlyRate": 1250,
+          "realizationPct": 95
+        },
+        {
+          "id": "cg2",
+          "name": "Leads",
+          "kind": "delivery",
+          "count": 3,
+          "avgGross": 950000,
+          "billablePct": 60,
+          "hourlyRate": 1450,
+          "realizationPct": 95
+        },
+        {
+          "id": "cg3",
+          "name": "Management",
+          "kind": "support",
+          "count": 2,
+          "avgGross": 1100000,
+          "billablePct": 10,
+          "hourlyRate": 1600,
+          "realizationPct": 95
+        }
+      ],
+      "selfGroupId": "cg1",
+      "hours": {
+        "sickPct": 4,
+        "internalPct": 5,
+        "holidayDays": 25
+      },
+      "costs": [
+        {
+          "id": "cc1",
+          "label": "Office",
+          "amount": 1500000,
+          "per": "company"
+        },
+        {
+          "id": "cc2",
+          "label": "IT",
+          "amount": 25000,
+          "per": "head"
+        },
+        {
+          "id": "cc3",
+          "label": "Pension admin",
+          "amount": 0.7,
+          "per": "pctOfSalary"
+        }
+      ],
+      "bonus": {
+        "poolPct": 15,
+        "includesHolidayPay": true
+      },
+      "levers": {
+        "utilizationPp": 2,
+        "ratePct": 3,
+        "salaryPct": 0,
+        "realizationPp": 0
+      },
+      "targetMarginPct": null,
+      "hire": {
+        "active": true,
+        "year": 2026,
+        "groupId": "cg2",
+        "count": 1,
+        "fromMonth": 3,
+        "rampMonths": 2,
+        "onceEach": 150000
+      }
+    }
+  },
+  "saved": {},
+  "savedOutside": {}
+}

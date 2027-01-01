@@ -14,6 +14,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture } from './fixture';
 import { freePort } from './freePort';
+import { addMonthsKey, osloMonthKey } from '../src/lib/date';
 
 let BASE: string;
 let dir: string;
@@ -115,6 +116,60 @@ afterAll(async () => {
 });
 
 beforeEach(reseed);
+
+describe('a loan whose catch-up question waits', () => {
+  const back = (n: number) => addMonthsKey(osloMonthKey(), -n);
+  async function seedLate() {
+    const b = seedBlob();
+    const row = { type: 'fixed' as const, destinationKind: 'debt' as const, debtId: 'loan' };
+    b.debts = [...(b.debts ?? []), { id: 'loan', name: 'Loan', type: 'consumer', balance: 100_000, rate: 12, minPayment: 2000 }];
+    b.savingsAllocations = [{ id: 'row', percent: 0, mode: 'amount', amount: 700, destinationKind: 'debt', debtId: 'loan' }];
+    b.fixedExpenses = [...b.fixedExpenses,
+      { id: 'late', name: 'Late', amount: 500, ...row, lastPostedMonth: back(8) },
+      { id: 'steady', name: 'Steady', amount: 3000, ...row, lastPostedMonth: back(1) },
+      { id: 'plan', name: 'Plan', amount: 600, allocationId: 'row', ...row, lastPostedMonth: back(0) }];
+    await fetch(`${BASE}/api/data`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-data-rev': String(await rev()) }, body: JSON.stringify(b),
+    });
+    await callRaw('monthly_work', { action: 'run', run: {} });
+  }
+
+  it('refuses every write on it with the question named, and saves nothing', async () => {
+    await seedLate();
+    const before = [await rev(), await getBlob()];
+    for (const [tool, args] of [
+      ['edit_budget', { action: 'update', fixed_expense: { id: 'steady', automationPaused: true } }],
+      ['edit_budget', { action: 'update', fixed_expense: { id: 'steady', amount: 6000 } }],
+      ['edit_debts', { action: 'update', debt: { id: 'loan', balance: 90_000 } }],
+      ['monthly_work', { action: 'sync_plan_amounts' }],
+      ['delete_record', { kind: 'fixed_expense', id: 'steady' }],
+      ['delete_record', { kind: 'savings_allocation', id: 'row' }],
+      ['delete_record', { kind: 'debt', id: 'loan' }],
+    ] as [string, Record<string, unknown>][]) {
+      const r = await callRaw(tool, args);
+      expect(r.content[0].text, JSON.stringify(args)).toMatch(/the debt "Loan" waits for an answer to the catch-up of "late" \(Late\)/);
+      expect(r.isError).toBe(true);
+    }
+    expect([await rev(), await getBlob()]).toEqual(before);
+  });
+
+  it('undo takes the answer back, and an earlier change while the question waits; restore works too', async () => {
+    await seedLate();
+    const waiting = await getBlob();
+    const at = await rev();
+    const { rev: answered } = await call<{ rev: number }>('monthly_work', { action: 'answer_catch_up', catch_up: { ruleId: 'late', choice: 'all' } });
+    expect((await getBlob()).debts!.find((d) => d.id === 'loan')!.balance).toBeLessThan(100_000);
+    const { rev: later } = await call<{ rev: number }>('edit_debts', { action: 'update', debt: { id: 'loan', rate: 6 } });
+    await call('undo', { action: 'undo', revision: { rev: later } });
+    await call('undo', { action: 'undo', revision: { rev: answered } });
+    expect(await getBlob()).toEqual(waiting);
+    // The question waits again: a write is refused, the undo of an old one and a restore are not.
+    expect((await callRaw('edit_debts', { action: 'update', debt: { id: 'loan', rate: 6 } })).isError).toBe(true);
+    await call('undo', { action: 'undo', revision: { rev: at } });
+    await call('undo', { action: 'restore', revision: { rev: at } });
+    expect(await getBlob()).toEqual(waiting);
+  });
+});
 
 describe('residences and scenarios', () => {
   it('edit_residences create residence writes only residences, reads back as the current home, and undo reverts it', async () => {

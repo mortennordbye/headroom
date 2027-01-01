@@ -46,6 +46,8 @@ export interface RecordKind {
   /** A lookup outside the data before the write (for example the policy rate); its result is the build's third argument. */
   prepare?(input: Args & { id: string; create: boolean }): Promise<unknown>;
   build(blob: ExportPayload, input: Args & { id: string; create: boolean }, prepared?: unknown): FieldChange[];
+  /** A warning in the result, from the input and the changes of the write. */
+  warn?(input: Args & { create: boolean }, changes: FieldChange[]): string | undefined;
   example: { create: Args; update: Args };
 }
 
@@ -64,6 +66,8 @@ export interface Action {
   guard?: Guard;
   /** One revision-checked write. */
   build?(blob: ExportPayload, input: Args): FieldChange[];
+  /** With build: a warning in the result, from the data after the write. */
+  warn?(blob: ExportPayload): string | undefined;
   /** For an action that does more than build (a lookup before the write). */
   call?(input: Args): Promise<ToolResult>;
   /** The nested object of a working call. */
@@ -116,6 +120,8 @@ export interface SingleWriteTool extends ToolBase {
   shape: Shape;
   /** One revision-checked write. */
   build?(blob: ExportPayload, input: Args): FieldChange[];
+  /** With build: a warning in the result, from the changes of the write. */
+  warn?(changes: FieldChange[]): string | undefined;
   /** For a tool that does not write the finance data (a server action). */
   call?(input: Args): Promise<ToolResult>;
   /** The arguments of a working call. */

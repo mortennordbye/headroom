@@ -1,0 +1,71 @@
+{
+  "id": "update_current_mortgage-rate-history",
+  "tool": "update_current_mortgage",
+  "args": {
+    "loanType": "serial",
+    "rateHistory": [
+      {
+        "ratePct": 4.5,
+        "until": "2025-06"
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "homeowner.rateHistory",
+        "before": [],
+        "after": [
+          {
+            "ratePct": 4.5,
+            "until": "2025-06"
+          }
+        ]
+      },
+      {
+        "field": "homeowner.loanType",
+        "after": "serial"
+      }
+    ],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "homeowner": {
+      "before": {
+        "originalLoanAmount": 3000000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "accountLabel": "Boliglån",
+        "nedbetalingstidAsOf": "2026-06",
+        "currentMortgageBalanceAsOf": "2026-06",
+        "startDate": "2020-01",
+        "notifiedRate": 5.7,
+        "notifiedRateFrom": "2099-01"
+      },
+      "after": {
+        "originalLoanAmount": 3000000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "accountLabel": "Boliglån",
+        "nedbetalingstidAsOf": "2026-06",
+        "currentMortgageBalanceAsOf": "2026-06",
+        "startDate": "2020-01",
+        "notifiedRate": 5.7,
+        "notifiedRateFrom": "2099-01",
+        "rateHistory": [
+          {
+            "ratePct": 4.5,
+            "until": "2025-06"
+          }
+        ],
+        "loanType": "serial"
+      }
+    }
+  },
+  "savedOutside": {}
+}

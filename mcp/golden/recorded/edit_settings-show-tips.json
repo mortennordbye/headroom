@@ -1,0 +1,36 @@
+{
+  "id": "edit_settings-show-tips",
+  "tool": "edit_settings",
+  "args": {
+    "action": "show_tips_again"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "incomeReminderDismissedMonth",
+        "before": "2026-05",
+        "after": ""
+      },
+      {
+        "field": "conservativeNudgeDismissedMonth",
+        "before": "2026-04",
+        "after": ""
+      }
+    ],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "conservativeNudgeDismissedMonth": {
+      "before": "2026-04",
+      "after": ""
+    },
+    "incomeReminderDismissedMonth": {
+      "before": "2026-05",
+      "after": ""
+    }
+  },
+  "savedOutside": {}
+}

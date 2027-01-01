@@ -1,0 +1,14 @@
+{
+  "id": "edit_assets-portfolio-account-refused",
+  "tool": "edit_assets",
+  "args": {
+    "action": "set_portfolio_account",
+    "portfolio_account": {
+      "deposits": 320000
+    }
+  },
+  "isError": true,
+  "result": "Error: deposits are only for an aksjesparekonto: give type \"aksjesparekonto\" with them",
+  "saved": {},
+  "savedOutside": {}
+}

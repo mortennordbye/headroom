@@ -9,12 +9,14 @@ import {
 } from '../mutations';
 import {
   addTransactionTemplate, updateTransactionTemplate, deleteTransactionTemplate, setTransactionsCategory, deleteTransactions,
+  recategorizeTransactions,
 } from '../restMutations';
 import { CATEGORY_KEYS } from '../../src/lib/categories';
 import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
 import { outlayRefundMonth } from '../../src/lib/outlays';
 import { getData } from '../client';
 import { queryTransactions } from '../derive';
+import { runReport } from '../tools/write';
 import { jsonResult } from '../util';
 import { categoryEnum } from './budget';
 import { action, confirmKey, deleteKind, fieldsOf, recordId, recordKind, view, type Area } from './types';
@@ -33,6 +35,9 @@ const BULK_DELETE_CONFIRM_OVER = 20;
 const segmentHelp =
   'How the row counts: "transfer" = a move between your own accounts (not spending, not income), "oneOff" = spending outside the normal month (expenses only), "outlay" = paid for the employer and paid back (on an expense: an outlay, open until edit_transactions action mark_refunded; on income: the refund of one). Outlays count as neither spending nor income. "notTransfer" = ordinary spending or income that the transfer matcher or a transfer rule would net out; the other leg of a matched pair counts again too, unless it is marked "transfer". Absent = ordinary.';
 
+const counterpartyHelp =
+  'The other account of a manual transaction: a Norwegian account number (11 digits) or an IBAN. An expense to the account number of a savings transfer (get_savings) counts as that saving, whatever its amount. Not on a bank row: there it comes from the bank.';
+
 const templateDescription = z.string().min(1).max(200);
 const monthOrDay = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/);
 
@@ -50,7 +55,8 @@ export const transactionsArea: Area = {
         view({
           name: 'transactions',
           line: 'the transactions that match every filter given (all optional). Amounts are positive; direction is `kind` (rows categorised income count as income). Totals and per-category sums cover every match, not only the returned rows. '
-            + 'Own-account transfers, outlays for the employer and their refunds are left out unless excludeTransfers=false.',
+            + 'Own-account transfers, outlays for the employer and their refunds are left out unless excludeTransfers=false. An outlay settled after a part refund is then an ordinary row with only the part not refunded as amount; excludeTransfers=false shows its full amount. '
+            + 'A bank row in another currency has originalAmount and originalCurrency, what the bank sent; its amount is converted to kr.',
           args: {
             from: monthOrDay.optional().describe("Inclusive start, 'YYYY-MM' or 'YYYY-MM-DD'."),
             to: monthOrDay.optional().describe("Inclusive end, 'YYYY-MM' or 'YYYY-MM-DD'."),
@@ -111,6 +117,7 @@ export const transactionsArea: Area = {
             category: categoryEnum.optional().describe('On update null makes the row uncategorized.'),
             kind: kindEnum.optional().describe('"expense" (default on create) or "income".'),
             segment: segmentEnum.optional().describe(segmentHelp),
+            counterpartyAccountNumber: z.string().min(1).max(40).optional().describe(counterpartyHelp),
           },
           update: {
             id: z.string().min(1).describe('For update only: the transaction\'s id (from query_transactions).'),
@@ -120,6 +127,7 @@ export const transactionsArea: Area = {
             category: categoryEnum.nullable().optional().describe('On update null makes the row uncategorized.'),
             kind: kindEnum.optional().describe('"expense" (default on create) or "income".'),
             segment: segmentEnum.nullable().optional().describe(`${segmentHelp} On update null makes it ordinary again.`),
+            counterpartyAccountNumber: z.string().min(1).max(40).nullable().optional().describe(`${counterpartyHelp} On update null removes it.`),
           },
           newId: () => crypto.randomUUID(),
           build: (blob, input) => (input.create ? addTransaction(blob, fieldsOf(input)) : updateTransaction(blob, fieldsOf(input))),
@@ -157,17 +165,27 @@ export const transactionsArea: Area = {
           example: { ids: ['t1', 't3'], category: 'dining' },
         }),
         action({
+          name: 'recategorize',
+          line: 'the rules card\'s «Kategoriser automatiske på nytt»: run the category rules again over every transaction with an automatic category, also one a deleted rule gave. Categories the user set never change. No fields. Returns recategorized (how many) and the first rows (shown of them) with from and to.',
+          shape: {},
+          call: () => runReport(recategorizeTransactions),
+        }),
+        action({
           name: 'mark_refunded',
           object: 'refund',
-          line: 'mark outlays (segment "outlay", money out) refunded by the employer, or with clear: true open again. ids from get_budget view spending openOutlays, or query_transactions with excludeTransfers=false. '
+          line: 'mark outlays (segment "outlay", money out) refunded by the employer, in full or one in part (amount; the rest stays open), settle what the employer will not pay (settle: true), or with clear: true open again. ids from get_budget view spending openOutlays, or query_transactions with excludeTransfers=false. '
             + 'The refund counts in month (default: the month of the last payday, since the refund came with that salary); when that month\'s income is an imported payslip\'s net, the refunded total is taken out of it.',
           shape: {
             ids: z.array(z.string().min(1)).min(1).describe('The outlays\' ids.'),
             month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("'YYYY-MM' the refund came in. Default: the month of the last payday (payday setting), else the current month."),
-            clear: z.boolean().optional().describe('true = the outlays are open again.'),
+            amount: z.number().min(0.01).optional().describe('Kr paid back, for one outlay refunded in part; at most what is open on it. Leave out for all that is open. Check refunded on the row first, so the same money is not recorded twice, and send ref when the refund is a payslip line.'),
+            ref: z.string().min(1).max(100).optional().describe('The payslip line the refund came on, e.g. «318-2026», so that line counts as matched. A refund with the same ref and month on the outlay is replaced. Without ref, a refund that equals a free line of the month\'s stored payslip is that line.'),
+            settle: z.boolean().optional().describe('true = the employer pays no more: what is still open becomes ordinary spending in the month of the purchase. With amount, that refund is recorded first; without it no refund is recorded and month is not used. An outlay with no refund becomes an ordinary expense.'),
+            clear: z.boolean().optional().describe('true = the outlays are open again, without any refund.'),
           },
           build: (blob, input) => markOutlaysRefunded(blob, {
-            ids: input.ids, month: input.month ?? outlayRefundMonth(blob.payday ?? 0, new Date()), clear: input.clear,
+            ids: input.ids, month: input.month ?? outlayRefundMonth(blob.payday ?? 0, new Date()),
+            amount: input.amount, ref: input.ref, settle: input.settle, clear: input.clear,
           }),
           example: { ids: ['t6'] },
         }),

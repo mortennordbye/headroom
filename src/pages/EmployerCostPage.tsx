@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { Calculator, Layers, SlidersHorizontal } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, calcActiveGrossAnnual } from '../context/FinanceContext';
 import {
   calcEmployerCost, holidayPayPct, calcBillingRate, calcBillableHours, calcBilledRate, calcFairGross,
@@ -17,7 +18,7 @@ import { DraftNumberInput } from '../components/ui/DraftNumberInput';
 import { SliderRow } from '../components/ui/SliderRow';
 import { provenanceOf } from '../lib/provenance';
 import { currentMonthKey } from '../lib/date';
-import { otpContributionCap } from '../lib/pension';
+import { otpContributionCap, otpOnCallLeftOut } from '../lib/pension';
 import { taxYearNow } from '../lib/norwegianTax';
 import { calcCompany, calculatorInputs, type CompanyContext } from '../lib/companyCost';
 import { CompanyModelPanel } from '../components/CompanyModelPanel';
@@ -27,7 +28,7 @@ import { intlLocale } from '../i18n/locale';
 
 const EmployerCostPage: React.FC = () => {
   const {
-    t, lang, region, formatCurrency,
+    t, lang, region, formatCurrencyShort: formatCurrency, formatCurrency: formatExact,
     salaries, jobs, pension,
     employerCostConfig, updateEmployerCostConfig,
     billingConfig, updateBillingConfig,
@@ -36,6 +37,7 @@ const EmployerCostPage: React.FC = () => {
     companyModel, setCompanyModel,
     touched,
   } = useFinance();
+  const { fmtPct, fmtSignedPct } = usePct();
   const ec = t.employerCost;
   const cm = t.companyModel;
   const isNo = region === 'no';
@@ -53,6 +55,11 @@ const EmployerCostPage: React.FC = () => {
   );
   const storedGross = salaryOverride ?? derivedGross;
   const isAuto = salaryOverride === null;
+  // On-call the pension plan leaves out. Only the salary page knows that part of the gross.
+  const otpLeftOut = useMemo(
+    () => (isAuto ? otpOnCallLeftOut(salaries, jobs, pension, today) : 0),
+    [isAuto, salaries, jobs, pension, today],
+  );
   const storedRate = billingConfig.billedHourly ?? 0;
   const otpPct = pension.otpEmployerPct;
 
@@ -64,11 +71,12 @@ const EmployerCostPage: React.FC = () => {
     year: taxYear,
     hoursPerDay: billingConfig.hoursPerDay,
     ownGross: storedGross,
+    ownOtpLeftOut: otpLeftOut,
     otpPct,
     costConfig: employerCostConfig,
     holidayPayInSalary: isNo,
     otpCap: isNo,
-  }), [taxYear, billingConfig.hoursPerDay, storedGross, otpPct, employerCostConfig, isNo]);
+  }), [taxYear, billingConfig.hoursPerDay, storedGross, otpLeftOut, otpPct, employerCostConfig, isNo]);
   const company = useMemo(() => calcCompany(companyModel, companyCtx), [companyModel, companyCtx]);
 
   // The calculator runs on the simple settings in Enkel (unchanged), and on the
@@ -78,9 +86,9 @@ const EmployerCostPage: React.FC = () => {
 
   const hours = calcBillableHours(calcBilling);
   const gross = solveFor === 'salary'
-    ? calcFairGross(storedRate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, taxYear, isNo)
+    ? calcFairGross(storedRate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, taxYear, isNo, otpLeftOut)
     : storedGross;
-  const cost = calcEmployerCost(gross, otpPct, calcCostConfig, isNo, taxYear, isNo);
+  const cost = calcEmployerCost(gross, otpPct, calcCostConfig, isNo, taxYear, isNo, otpLeftOut);
   const billing = calcBillingRate(cost.totalEmployerCost, calcBilling);
   const rate = solveFor === 'rate' ? billing.targetHourly : storedRate;
   const result = calcBilledRate(rate, hours, cost.totalEmployerCost);
@@ -89,7 +97,7 @@ const EmployerCostPage: React.FC = () => {
   const markupPct = billing.breakEvenHourly > 0 ? (rate / billing.breakEvenHourly - 1) * 100 : 0;
   // From the margin angle, also say what a fair salary would be at the target margin.
   const fairGross = solveFor === 'margin'
-    ? calcFairGross(rate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, taxYear, isNo)
+    ? calcFairGross(rate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, taxYear, isNo, otpLeftOut)
     : null;
 
   // Freeze the value that was being solved for into stored state, so switching
@@ -109,9 +117,9 @@ const EmployerCostPage: React.FC = () => {
   const pensionLabel = isNo ? ec.employerPension : ec.employerPensionGeneric;
   const payrollLabel = isNo ? ec.payrollTax : ec.payrollTaxGeneric;
   // Above 12G the OTP % no longer applies to the whole salary, so say so next to the amount.
-  const pensionSub = isNo && cost.gross > otpContributionCap(taxYear)
-    ? ec.employerPensionCapped.replace('{pct}', String(otpPct))
-    : `${otpPct}%`;
+  const pensionSub = isNo && cost.gross - otpLeftOut > otpContributionCap(taxYear)
+    ? ec.employerPensionCapped.replace('{pct}', fmtPct(otpPct))
+    : otpLeftOut > 0 ? ec.employerPensionNoOnCall.replace('{pct}', fmtPct(otpPct)) : fmtPct(otpPct);
 
   const calculator = (
     <>
@@ -120,7 +128,7 @@ const EmployerCostPage: React.FC = () => {
             {!advanced && (
               <div className="flex items-center gap-2">
                 <Calculator size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-                <SectionLabel>{ec.calcTitle}</SectionLabel>
+                <SectionLabel as="h2">{ec.calcTitle}</SectionLabel>
               </div>
             )}
             <div className={`flex items-center gap-2${advanced ? ' ml-auto' : ''}`}>
@@ -152,7 +160,7 @@ const EmployerCostPage: React.FC = () => {
                     className="text-[10px] font-medium px-1.5 py-0.5 rounded"
                     style={{
                       background: isAuto ? 'var(--accent-bg)' : 'var(--surface-5)',
-                      color: isAuto ? 'var(--accent)' : 'var(--text-3)',
+                      color: isAuto ? 'var(--accent)' : 'var(--text-2)',
                     }}
                   >
                     {isAuto ? t.salary.incomeAuto : t.salary.incomeOverride}
@@ -182,7 +190,7 @@ const EmployerCostPage: React.FC = () => {
             )}
 
             {solveFor === 'rate' ? (
-              <SolvedField label={ec.billedHourly} value={`${formatCurrency(rate)}/${t.common.hourUnit}`} badge={ec.calculated} />
+              <SolvedField label={ec.billedHourly} value={`${formatExact(rate)}/${t.common.hourUnit}`} badge={ec.calculated} />
             ) : (
               <div>
                 <div className="flex items-baseline justify-between mb-2">
@@ -205,7 +213,7 @@ const EmployerCostPage: React.FC = () => {
             {solveFor === 'margin' ? (
               <SolvedField
                 label={ec.employerMargin}
-                value={`${margin.toFixed(1)}%`}
+                value={fmtPct(margin, 1)}
                 badge={ec.calculated}
                 color={margin < 0 ? 'var(--negative)' : undefined}
               />
@@ -219,20 +227,20 @@ const EmployerCostPage: React.FC = () => {
             <StatBlock
               label={ec.employerProfit}
               value={formatCurrency(result.employerProfit)}
-              sub={`${formatCurrency(result.profitPerHour)} ${ec.perHour}`}
+              sub={`${formatExact(result.profitPerHour)} ${ec.perHour}`}
               color={result.employerProfit < 0 ? 'var(--negative)' : 'var(--warning)'}
             />
-            <StatBlock label={ec.dailyRate} value={`${formatCurrency(dailyRate)}/${t.employerCostPage.dayAbbr}`} />
+            <StatBlock label={ec.dailyRate} value={`${formatExact(dailyRate)}/${t.employerCostPage.dayAbbr}`} />
             <StatBlock label={ec.billableHours} value={`${Math.round(hours).toLocaleString(intlLocale(lang))} t`} />
-            <StatBlock label={ec.breakEven} value={`${formatCurrency(billing.breakEvenHourly)}/${t.common.hourUnit}`} />
-            <StatBlock label={ec.markupOnCost} value={`${markupPct >= 0 ? '+' : ''}${markupPct.toFixed(0)}%`} />
+            <StatBlock label={ec.breakEven} value={`${formatExact(billing.breakEvenHourly)}/${t.common.hourUnit}`} />
+            <StatBlock label={ec.markupOnCost} value={fmtSignedPct(markupPct, 0)} />
           </div>
 
           {fairGross != null && (
             <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4 items-end rounded-[8px] px-4 py-4" style={{ background: 'var(--surface-2)' }}>
               <div>
                 <div className="text-[10px] font-medium uppercase tracking-[0.1em]" style={{ color: 'var(--text-3)' }}>
-                  {ec.fairSalary} · {ec.fairSalarySub.replace('{margin}', String(billingConfig.targetMarginPct))}
+                  {ec.fairSalary} · {ec.fairSalarySub.replace('{margin}', fmtPct(billingConfig.targetMarginPct))}
                 </div>
                 <div className="text-[20px] font-semibold font-mono tabular-nums mt-1" style={{ color: 'var(--positive)' }}>{formatCurrency(fairGross)}</div>
                 <div className="text-[11px] font-mono mt-0.5" style={{ color: 'var(--text-3)' }}>
@@ -293,19 +301,19 @@ const EmployerCostPage: React.FC = () => {
         <SummaryTile label={ec.totalCost} value={formatCurrency(cost.totalEmployerCost)} color="var(--violet)" />
         <SummaryTile
           label={ec.loading}
-          value={`+${cost.loadingPct.toFixed(1)}%`}
+          value={`+${fmtPct(cost.loadingPct, 1)}`}
           sub={`${formatCurrency(cost.totalEmployerCost - cost.gross)} ${t.employerCostPage.overSalary}`}
           color="var(--warning)"
         />
         <SummaryTile
           label={ec.billedHourly}
-          value={`${formatCurrency(rate)}/${t.common.hourUnit}`}
-          sub={`${formatCurrency(dailyRate)}/${t.employerCostPage.dayAbbr}`}
+          value={`${formatExact(rate)}/${t.common.hourUnit}`}
+          sub={`${formatExact(dailyRate)}/${t.employerCostPage.dayAbbr}`}
           color="var(--positive)"
         />
       </div>}
 
-      {/* Calculator: salary ↔ rate ↔ margin. In Avansert it is block 9 of the company panel. */}
+      {/* Calculator: salary ↔ rate ↔ margin. In Avansert it is the last numbered block of the company panel. */}
       {!advanced && <Card padding="lg">{calculator}</Card>}
 
       {!advanced && <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
@@ -314,7 +322,7 @@ const EmployerCostPage: React.FC = () => {
           <div className="flex items-center justify-between gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
             <div className="flex items-center gap-2">
               <SlidersHorizontal size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-              <SectionLabel>{ec.assumptions}</SectionLabel>
+              <SectionLabel as="h2">{ec.assumptions}</SectionLabel>
             </div>
             <RestoreDefaultsButton label={t.settings.restoreDefaults} onRestore={restoreEmployerCostDefaults} />
           </div>
@@ -332,7 +340,7 @@ const EmployerCostPage: React.FC = () => {
                 <div className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{pensionLabel}</div>
                 <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-3)' }}>{ec.employerPensionHint}</div>
               </div>
-              <span className="text-[18px] font-semibold tabular-nums">{otpPct}<span className="text-[12px] ml-1" style={{ color: 'var(--text-3)' }}>%</span></span>
+              <span className="text-[18px] font-semibold tabular-nums">{otpPct.toLocaleString(intlLocale(lang))}<span className="text-[12px] ml-1" style={{ color: 'var(--text-3)' }}>%</span></span>
             </div>
 
             <div className="pt-5 border-t grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5" style={{ borderColor: 'var(--border)' }}>
@@ -363,18 +371,18 @@ const EmployerCostPage: React.FC = () => {
         <Card padding="lg">
           <div className="flex items-center gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
             <Layers size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-            <SectionLabel>{ec.costBreakdown}</SectionLabel>
+            <SectionLabel as="h2">{ec.costBreakdown}</SectionLabel>
           </div>
           <div className="mt-4">
             <BreakdownRow label={ec.gross} value={formatCurrency(cost.gross)} />
             <BreakdownRow
               label={isNo ? ec.feriepengerAboveSalary : feriepengerLabel}
               value={`+ ${formatCurrency(cost.feriepenger)}`}
-              sub={`${Math.round(holidayPayPct(employerCostConfig.feriepengesatsPct, isNo) * 10) / 10}%`}
+              sub={fmtPct(holidayPayPct(employerCostConfig.feriepengesatsPct, isNo))}
             />
             <BreakdownRow label={pensionLabel} value={`+ ${formatCurrency(cost.employerPension)}`} sub={pensionSub} />
             <BreakdownRow label={ec.payrollTaxBase} value={formatCurrency(cost.payrollTaxBase)} muted />
-            <BreakdownRow label={payrollLabel} value={`+ ${formatCurrency(cost.payrollTax)}`} sub={`${employerCostConfig.payrollTaxPct}%`} />
+            <BreakdownRow label={payrollLabel} value={`+ ${formatCurrency(cost.payrollTax)}`} sub={fmtPct(employerCostConfig.payrollTaxPct)} />
             <BreakdownRow label={ec.overheadFlat.replace(' (kr/år)', '').replace(' (kr/yr)', '')} value={`+ ${formatCurrency(cost.overhead)}`} />
             <BreakdownRow label={ec.total} value={formatCurrency(cost.totalEmployerCost)} emphasis />
           </div>

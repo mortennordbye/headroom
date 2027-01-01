@@ -61,8 +61,8 @@ export function publicHolidays(year: number): string[] {
 // Corporate income tax (skatt på alminnelig inntekt for selskap), percent.
 // Source: regjeringen.no, Skattesatser 2026
 // (https://www.regjeringen.no/no/tema/okonomi-og-budsjett/skatter-og-avgifter/skattesatser-2026/id3121978/)
-// and Skattesatser 2027, after the budget agreement
-// (https://www.regjeringen.no/no/tema/okonomi-og-budsjett/skatter-og-avgifter/skatte-og-avgiftssatser/skattesatser-2027/id3173438/).
+// and Stortingets skattevedtak 2027 § 3-3
+// (https://lovdata.no/dokument/STV/forskrift/2026-12-14-2922).
 export const CORPORATE_TAX_PCT: Record<number, number> = {
   2025: 22,
   2026: 22,

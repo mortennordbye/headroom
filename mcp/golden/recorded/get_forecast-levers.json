@@ -24,8 +24,8 @@
         "yearIndex": 0,
         "yearLabel": 2026,
         "gross": 720000,
-        "net": 564009,
-        "contribution": 169203,
+        "net": 564294,
+        "contribution": 169288,
         "netWorth": 3998376,
         "financial": 738376,
         "netWorthReal": 3998376,
@@ -37,11 +37,11 @@
         "yearIndex": 1,
         "yearLabel": 2027,
         "gross": 734400,
-        "net": 570794,
-        "contribution": 171238,
-        "netWorth": 4396455,
-        "financial": 946533,
-        "netWorthReal": 4289224,
+        "net": 571436,
+        "contribution": 171431,
+        "netWorth": 4396648,
+        "financial": 946726,
+        "netWorthReal": 4289412,
         "mortgage": 2452078,
         "homeDebt": 2452078,
         "wealthTax": 0
@@ -50,11 +50,11 @@
         "yearIndex": 2,
         "yearLabel": 2028,
         "gross": 749088,
-        "net": 578673,
-        "contribution": 173602,
-        "netWorth": 4815610,
-        "financial": 1167462,
-        "netWorthReal": 4583567,
+        "net": 578991,
+        "contribution": 173697,
+        "netWorth": 4815907,
+        "financial": 1167759,
+        "netWorthReal": 4583850,
         "mortgage": 2401452,
         "homeDebt": 2401452,
         "wealthTax": 0
@@ -63,11 +63,11 @@
         "yearIndex": 3,
         "yearLabel": 2029,
         "gross": 764070,
-        "net": 586686,
-        "contribution": 176006,
-        "netWorth": 5254778,
-        "financial": 1401841,
-        "netWorthReal": 4879583,
+        "net": 587023,
+        "contribution": 176107,
+        "netWorth": 5255191,
+        "financial": 1402254,
+        "netWorthReal": 4879967,
         "mortgage": 2347971,
         "homeDebt": 2347971,
         "wealthTax": 0
@@ -76,11 +76,11 @@
         "yearIndex": 4,
         "yearLabel": 2030,
         "gross": 779351,
-        "net": 594836,
-        "contribution": 178451,
-        "netWorth": 5714946,
-        "financial": 1650383,
-        "netWorthReal": 5177459,
+        "net": 595192,
+        "contribution": 178557,
+        "netWorth": 5715486,
+        "financial": 1650924,
+        "netWorthReal": 5177949,
         "mortgage": 2291473,
         "homeDebt": 2291473,
         "wealthTax": 0
@@ -89,11 +89,11 @@
         "yearIndex": 5,
         "yearLabel": 2031,
         "gross": 794938,
-        "net": 603123,
-        "contribution": 180937,
-        "netWorth": 6197148,
-        "financial": 1913840,
-        "netWorthReal": 5477376,
+        "net": 603499,
+        "contribution": 181050,
+        "netWorth": 6197828,
+        "financial": 1914520,
+        "netWorthReal": 5477977,
         "mortgage": 2231788,
         "homeDebt": 2231788,
         "wealthTax": 0
@@ -102,80 +102,89 @@
         "yearIndex": 6,
         "yearLabel": 2032,
         "gross": 810837,
-        "net": 611549,
-        "contribution": 183465,
-        "netWorth": 6700091,
-        "financial": 2190619,
-        "netWorthReal": 5777468,
+        "net": 611946,
+        "contribution": 183584,
+        "netWorth": 6700645,
+        "financial": 2191173,
+        "netWorthReal": 5777945,
         "mortgage": 2168737,
         "homeDebt": 2168737,
-        "wealthTax": 2377
+        "wealthTax": 2657
       },
       {
         "yearIndex": 7,
         "yearLabel": 2033,
         "gross": 827054,
-        "net": 620115,
-        "contribution": 186035,
-        "netWorth": 7223584,
-        "financial": 2480217,
-        "netWorthReal": 6076950,
+        "net": 620534,
+        "contribution": 186160,
+        "netWorth": 7223938,
+        "financial": 2480571,
+        "netWorthReal": 6077248,
         "mortgage": 2102128,
         "homeDebt": 2102128,
-        "wealthTax": 5968
+        "wealthTax": 6321
       },
       {
         "yearIndex": 8,
         "yearLabel": 2034,
         "gross": 843595,
-        "net": 628822,
-        "contribution": 188647,
-        "netWorth": 7768479,
-        "financial": 2783162,
-        "netWorthReal": 6375953,
+        "net": 629265,
+        "contribution": 188779,
+        "netWorth": 7768549,
+        "financial": 2783232,
+        "netWorthReal": 6376010,
         "mortgage": 2031763,
         "homeDebt": 2031763,
-        "wealthTax": 9712
+        "wealthTax": 10147
       },
       {
         "yearIndex": 9,
         "yearLabel": 2035,
         "gross": 860467,
-        "net": 637672,
-        "contribution": 191302,
-        "netWorth": 8321669,
-        "financial": 3100004,
-        "netWorthReal": 6663396,
+        "net": 638139,
+        "contribution": 191442,
+        "netWorth": 8321360,
+        "financial": 3099695,
+        "netWorthReal": 6663149,
         "mortgage": 1957428,
         "homeDebt": 1957428,
-        "wealthTax": 13618
+        "wealthTax": 14140
       },
       {
         "yearIndex": 10,
         "yearLabel": 2036,
         "gross": 877676,
-        "net": 646665,
-        "contribution": 193999,
-        "netWorth": 8888206,
-        "financial": 3431441,
-        "netWorthReal": 6943452,
+        "net": 647159,
+        "contribution": 194148,
+        "netWorth": 8887415,
+        "financial": 3430651,
+        "netWorthReal": 6942834,
         "mortgage": 1878901,
         "homeDebt": 1878901,
-        "wealthTax": 17562
+        "wealthTax": 18177
       }
     ],
     "netWorthHistory": [
       {
         "month": "2026-04",
-        "value": 2100000
+        "value": 2100000,
+        "missing": [
+          "debt"
+        ]
       },
       {
         "month": "2026-05",
-        "value": 2130000
+        "value": 2130000,
+        "missing": [
+          "debt"
+        ]
       },
       {
         "month": "2026-06",
-        "value": 2152160
+        "value": 2152160,
+        "missing": [
+          "debt"
+        ]
       }
     ],
     "bands": [
@@ -186,53 +195,53 @@
       },
       {
         "yearLabel": 2027,
-        "low": 4374304,
-        "high": 4418606
+        "low": 4374497,
+        "high": 4418799
       },
       {
         "yearLabel": 2028,
-        "low": 4764619,
-        "high": 4867929
+        "low": 4764911,
+        "high": 4868232
       },
       {
         "yearLabel": 2029,
-        "low": 5167744,
-        "high": 5346306
+        "low": 5168142,
+        "high": 5346735
       },
       {
         "yearLabel": 2030,
-        "low": 5584117,
-        "high": 5855853
+        "low": 5584628,
+        "high": 5856421
       },
       {
         "yearLabel": 2031,
-        "low": 6014190,
-        "high": 6398838
+        "low": 6014826,
+        "high": 6399566
       },
       {
         "yearLabel": 2032,
-        "low": 6456059,
-        "high": 6975332
+        "low": 6456547,
+        "high": 6975957
       },
       {
         "yearLabel": 2033,
-        "low": 6908953,
-        "high": 7586563
+        "low": 6909223,
+        "high": 7587010
       },
       {
         "yearLabel": 2034,
-        "low": 7373150,
-        "high": 8234904
+        "low": 7373122,
+        "high": 8235083
       },
       {
         "yearLabel": 2035,
-        "low": 7834939,
-        "high": 8908903
+        "low": 7834528,
+        "high": 8908715
       },
       {
         "yearLabel": 2036,
-        "low": 8298741,
-        "high": 9615419
+        "low": 8297855,
+        "high": 9614749
       }
     ],
     "scenarioB": {
@@ -249,83 +258,83 @@
         {
           "yearLabel": 2026,
           "gross": 720000,
-          "net": 564009,
+          "net": 564294,
           "netWorth": 3998376,
           "netWorthReal": 3998376
         },
         {
           "yearLabel": 2027,
           "gross": 734400,
-          "net": 570794,
-          "netWorth": 4396455,
-          "netWorthReal": 4289224
+          "net": 571436,
+          "netWorth": 4396648,
+          "netWorthReal": 4289412
         },
         {
           "yearLabel": 2028,
           "gross": 749088,
-          "net": 578673,
-          "netWorth": 4815610,
-          "netWorthReal": 4583567
+          "net": 578991,
+          "netWorth": 4815907,
+          "netWorthReal": 4583850
         },
         {
           "yearLabel": 2029,
           "gross": 764070,
-          "net": 586686,
-          "netWorth": 5254778,
-          "netWorthReal": 4879583
+          "net": 587023,
+          "netWorth": 5255191,
+          "netWorthReal": 4879967
         },
         {
           "yearLabel": 2030,
           "gross": 779351,
-          "net": 594836,
-          "netWorth": 5714946,
-          "netWorthReal": 5177459
+          "net": 595192,
+          "netWorth": 5715486,
+          "netWorthReal": 5177949
         },
         {
           "yearLabel": 2031,
           "gross": 794938,
-          "net": 603123,
-          "netWorth": 6197148,
-          "netWorthReal": 5477376
+          "net": 603499,
+          "netWorth": 6197828,
+          "netWorthReal": 5477977
         },
         {
           "yearLabel": 2032,
           "gross": 810837,
-          "net": 611549,
-          "netWorth": 6700091,
-          "netWorthReal": 5777468
+          "net": 611946,
+          "netWorth": 6700645,
+          "netWorthReal": 5777945
         },
         {
           "yearLabel": 2033,
           "gross": 827054,
-          "net": 620115,
-          "netWorth": 7223584,
-          "netWorthReal": 6076950
+          "net": 620534,
+          "netWorth": 7223938,
+          "netWorthReal": 6077248
         },
         {
           "yearLabel": 2034,
           "gross": 843595,
-          "net": 628822,
-          "netWorth": 7768479,
-          "netWorthReal": 6375953
+          "net": 629265,
+          "netWorth": 7768549,
+          "netWorthReal": 6376010
         },
         {
           "yearLabel": 2035,
           "gross": 860467,
-          "net": 637672,
-          "netWorth": 8321669,
-          "netWorthReal": 6663396
+          "net": 638139,
+          "netWorth": 8321360,
+          "netWorthReal": 6663149
         },
         {
           "yearLabel": 2036,
           "gross": 877676,
-          "net": 646665,
-          "netWorth": 8888206,
-          "netWorthReal": 6943452
+          "net": 647159,
+          "netWorth": 8887415,
+          "netWorthReal": 6942834
         }
       ],
-      "finalNetWorthA": 8888206,
-      "finalNetWorthB": 8888206,
+      "finalNetWorthA": 8887415,
+      "finalNetWorthB": 8887415,
       "aMinusB": 0
     },
     "fire": {

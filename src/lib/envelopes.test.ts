@@ -306,9 +306,25 @@ describe('suggestCategoryForExpenseName', () => {
     expect(suggestCategoryForExpenseName('Mat')).toBe('groceries');
     expect(suggestCategoryForExpenseName('Strøm')).toBe('utilities');
     expect(suggestCategoryForExpenseName('Mobil')).toBe('utilities');
-    expect(suggestCategoryForExpenseName('Trening')).toBe('health');
     expect(suggestCategoryForExpenseName('Servering')).toBe('dining');
     expect(suggestCategoryForExpenseName('Innboforsikring')).toBe('insurance');
+  });
+
+  it.each([
+    ['Reiseforsikring', 'insurance'], ['Helseforsikring', 'insurance'], ['Mobilforsikring', 'insurance'],
+    ['Strømming', 'subscriptions'], ['Strømmetjenester', 'subscriptions'], ['Avis', 'subscriptions'],
+    ['Mobilabonnement', 'utilities'], ['Mobil/Internett', 'utilities'], ['Nettleie', 'utilities'], ['Bredbånd', 'utilities'],
+    ['Reise', 'travel'], ['Ferie', 'travel'], ['Reisekort', 'transport'], ['Bensin', 'transport'], ['Bompenger', 'transport'],
+    ['Tannlege', 'health'], ['Medisiner', 'health'], ['Frisør', 'personalcare'], ['Matinnkjøp', 'groceries'], ['Klesshopping', 'shopping'], ['Mobilen', 'utilities'], ['Strømmen', 'utilities'],
+    ['Husleie', 'housing'], ['Felleskostnader', 'housing'], ['Kommunale avgifter', 'housing'],
+    ['Storhandel', 'groceries'], ['Mat og drikke', 'groceries'], ['Mat ute', 'dining'], ['Klær', 'shopping'],
+  ])('reads "%s" as %s', (name, category) => {
+    expect(suggestCategoryForExpenseName(name)).toBe(category);
+  });
+
+  // The gym shares its category with the cinema and Vinmonopolet, which a gym envelope must not take.
+  it.each(['Trening', 'Treningssenter', 'SATS', 'Gym', 'Automat', 'Matematikkhjelp', 'Billån', 'Mobillån', 'Renter', 'Feriesparing', 'Innsats', 'Barnehage'])('gives no category for "%s"', (name) => {
+    expect(suggestCategoryForExpenseName(name)).toBeUndefined();
   });
 
   it('returns undefined for names with no confident match', () => {

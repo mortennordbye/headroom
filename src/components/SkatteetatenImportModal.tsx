@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import { usePct } from '../hooks/usePct';
 import { intlLocale } from '../i18n/locale';
 import { ModalShell } from './ui/ModalShell';
 import { Button } from './ui/Button';
@@ -37,6 +38,7 @@ export default function SkatteetatenImportModal({ onClose, onDone, initial, init
   waiting?: boolean;
 }) {
   const { t, lang, payslips, storedMonthlyIncomes, taxCard, formatCurrencyShort, applySkatteetatenImport, dataReady } = useFinance();
+  const { fmtPct } = usePct();
   const m = t.salaryPage.skatteetaten;
   const locale = intlLocale(lang);
 
@@ -103,7 +105,7 @@ export default function SkatteetatenImportModal({ onClose, onDone, initial, init
   );
 
   const cardText = (c: TaxCard | null) =>
-    !c ? m.taxCardNone : c.kind === 'table' ? `${t.salaryPage.taxCardTable} ${c.table}` : `${c.pct.toLocaleString(locale)} %`;
+    !c ? m.taxCardNone : c.kind === 'table' ? `${t.salaryPage.taxCardTable} ${c.table}` : fmtPct(c.pct);
   const shortDate = (d: string) => dayDate(d).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
 
   const doImport = () => {
@@ -218,7 +220,7 @@ export default function SkatteetatenImportModal({ onClose, onDone, initial, init
           <div className="flex flex-wrap gap-2">
             {pill(m.countNew.replace('{n}', String(nNew)), 'var(--positive)', 'var(--positive-bg)')}
             {pill(m.countChanged.replace('{n}', String(nChanged)), 'var(--warning)', 'var(--warning-bg)')}
-            {pill(m.countSame.replace('{n}', String(nSame)), 'var(--text-3)', 'var(--surface-4)')}
+            {pill(m.countSame.replace('{n}', String(nSame)), 'var(--text-2)', 'var(--surface-4)')}
           </div>
 
           {rows.length > 0 && (

@@ -11,6 +11,8 @@
 // Suggestions are proposals only — a payment to a person and a credit-card
 // settlement look alike from the outside, so the user confirms each one.
 import type { DailyTransaction } from '../context/FinanceContext';
+import { isCategoryKey } from './categories';
+import { categorize, isCompanyPayment } from './categorize';
 import { buildMatchHaystack, normalizeMatchText } from './text';
 import { isSpend } from './monthlyCashflow';
 import { findInternalTransferIds, findLoanPaymentIds } from './transfers';
@@ -21,6 +23,35 @@ const ACCOUNT_NUMBER = /\b\d{4}[.\s]\d{2}[.\s]\d{5}\b/;
 /** "Til: <destination>" / "To: <destination>" — a transfer, not a card purchase. */
 const TO_PREFIX = /\b(?:til|to)\s*:\s*/;
 const TO_DESTINATION = /\b(?:til|to)\s*:\s*([\p{L}\p{N} &*.-]{3,32})/u;
+
+/**
+ * Words for money that leaves the user's own accounts: rent, loan payments (debt
+ * service) and an account shared with somebody else.
+ */
+const NOT_OWN_ACCOUNT = /(?:^|[^\p{L}])(?:(?:bolig|hus|bil|studie|student|forbruks)?lån|avdrag|terminbeløp|felleskonto|felles konto|husleie|felleskostnad)/u;
+
+/** Words an own account has in its name, whatever else the text says. "konto" before a number is only its label. */
+const OWN_ACCOUNT = /(?:bank(?:en)?|\p{L}konto|konto(?!:?\s*(?:nr\.?\s*)?\d)|buffer)(?!\p{L})/u;
+
+/** Whether a category says what the money was spent on. */
+function isSpendCategory(category: string | undefined): boolean {
+  return isCategoryKey(category) && category !== 'transfers' && category !== 'income' && category !== 'other';
+}
+
+/**
+ * A payment with a known purpose: the stored category (the user's own label or
+ * rule: rent, a loan) or the row's text (a power bill, a dentist) says so. A memo
+ * on a move to an own account ("Til: Buffer tannlege") is no purpose.
+ */
+function hasKnownPurpose(tx: DailyTransaction): boolean {
+  const hay = buildMatchHaystack(tx.merchant, tx.description);
+  if (NOT_OWN_ACCOUNT.test(hay)) return true;
+  const { category } = categorize({ merchant: tx.merchant, description: tx.description, mcc: tx.mcc });
+  const ownAccount = TO_PREFIX.test(hay) && OWN_ACCOUNT.test(hay) && !isCompanyPayment(tx);
+  // A stored category that only repeats the table's answer is not the user's word.
+  if (ownAccount && (tx.category === category || !isSpendCategory(tx.category)) && tx.categorySource !== 'manual') return false;
+  return isSpendCategory(tx.category) || isSpendCategory(category);
+}
 
 /**
  * Below this the noise (splitting a bill, paying a friend back) outweighs the
@@ -76,7 +107,7 @@ function signalsFor(tx: DailyTransaction): TransferSignal[] {
  * Rank the own-account transfers worth proposing a rule for. Skips anything an
  * existing rule already covers, anything already proven internal by a matched
  * two-legged pair, payments into a known loan account (debt service, not a
- * transfer), and anything too small to matter.
+ * transfer), payments with a known purpose, and anything too small to matter.
  */
 export function suggestTransferRules(
   txs: DailyTransaction[],
@@ -90,13 +121,15 @@ export function suggestTransferRules(
   for (const tx of txs) {
     if (!isSpend(tx)) continue;
     if (alreadyInternal.has(tx.id)) continue;
-    // The user said this row is not a transfer: don't propose a rule for it.
-    if (tx.segment === 'notTransfer') continue;
+    // The user said this row is not a transfer: don't propose a rule for it. One
+    // marked as a transfer or an outlay doesn't count as spending already.
+    if (tx.segment === 'notTransfer' || tx.segment === 'transfer' || tx.segment === 'outlay') continue;
     if (loanPayments.has(tx.id)) continue;
     if (matchesTransferRule(tx, existingRules)) continue;
     const signals = signalsFor(tx);
     // A structural signal is required: a round amount alone is just a big purchase.
     if (!signals.includes('accountNumber') && !signals.includes('toPrefix')) continue;
+    if (hasKnownPurpose(tx)) continue;
     const key = destinationKey(tx);
     if (!key) continue;
     const g = groups.get(key) ?? { txs: [], signals: new Set<TransferSignal>() };

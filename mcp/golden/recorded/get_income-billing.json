@@ -1,0 +1,72 @@
+{
+  "id": "get_income-billing",
+  "tool": "get_income",
+  "args": {
+    "view": "billing"
+  },
+  "setup": {
+    "note": "job j1 bills 1200 an hour with 5 % commission, two billed months, and a commission paid 2026-12"
+  },
+  "isError": false,
+  "result": {
+    "jobs": [
+      {
+        "id": "j1",
+        "employer": "Acme",
+        "role": "Engineer",
+        "billingRate": 1200,
+        "commissionPct": 5
+      }
+    ],
+    "rows": [
+      {
+        "id": "bh1",
+        "jobId": "j1",
+        "periodMonth": "2026-11",
+        "hours": 120,
+        "rate": 1200
+      },
+      {
+        "id": "bh2",
+        "jobId": "j1",
+        "periodMonth": "2026-10",
+        "hours": 100,
+        "rate": 1100
+      }
+    ],
+    "months": [
+      {
+        "month": "2026-11",
+        "jobId": "j1",
+        "hours": 120,
+        "invoiced": 144000,
+        "pay": 60000,
+        "paySharePct": 41.7,
+        "commissionAtPct": 7200
+      },
+      {
+        "month": "2026-10",
+        "jobId": "j1",
+        "hours": 100,
+        "invoiced": 110000,
+        "pay": 60000,
+        "paySharePct": 54.5,
+        "commissionAtPct": 5500
+      }
+    ],
+    "years": [
+      {
+        "year": 2026,
+        "jobId": "j1",
+        "months": 2,
+        "hours": 220,
+        "invoiced": 254000,
+        "pay": 127200,
+        "paySharePct": 50.1,
+        "otherCommission": 7200
+      }
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
+}

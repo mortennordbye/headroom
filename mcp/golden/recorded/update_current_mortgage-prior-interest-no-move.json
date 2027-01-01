@@ -1,0 +1,11 @@
+{
+  "id": "update_current_mortgage-prior-interest-no-move",
+  "tool": "update_current_mortgage",
+  "args": {
+    "priorLoanInterest": 37000
+  },
+  "isError": true,
+  "result": "Error: priorLoanInterest is for the year the loan is new (a completed move or a refinancing): give startDate this year with it",
+  "saved": {},
+  "savedOutside": {}
+}

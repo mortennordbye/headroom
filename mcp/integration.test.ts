@@ -1098,7 +1098,7 @@ describe('housing, goal and history tools through the MCP protocol', () => {
     await call('edit_assets', { action: 'set_history_month', history_month: { month: '2026-05', bsu: 25000 } });
     const read = await call<HistoryRead>('get_assets', { view: 'summary' });
     expect(read.history.find((h) => h.month === '2026-05')).toMatchObject({ recordedNetWorth: 2130000, snapshot: { source: 'manual', portfolio: 480000, bsu: 25000 } });
-    expect(read.history.find((h) => h.month === '2026-04')).toEqual({ month: '2026-04', recordedNetWorth: 2100000, snapshot: null });
+    expect(read.history.find((h) => h.month === '2026-04')).toEqual({ month: '2026-04', recordedNetWorth: 2100000, snapshot: null, missing: ['debt'] });
     await expect(call('edit_assets', { action: 'set_history_month', history_month: { month: osloMonthKey() } })).rejects.toThrow(/before/);
     await call('delete_record', { kind: 'history_month', month: '2026-05' });
     expect(await getBlob()).toEqual(before);

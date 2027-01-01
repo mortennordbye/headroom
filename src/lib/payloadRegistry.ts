@@ -14,12 +14,14 @@
 // Pure and React-free on purpose (CLAUDE.md "pure logic in src/lib with tests"):
 // FinanceContext binds the React state setters to the keys, and the round-trip
 // tests exercise this module directly.
+import { sanitizeBilledHours } from './billing';
 import { sanitizeBufferEarmarks } from './bufferEarmarks';
-import type { ExportPayload } from '../context/FinanceContext';
+import { readForeignPensions } from './foreignPension';
+import type { ExportPayload, Pension } from '../context/FinanceContext';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
 import { DEFAULT_FORECAST_ASSUMPTIONS } from './forecastProjection';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from './secondHome';
-import { DEFAULT_PROFILE } from './profile';
+import { CIVIL_STATUSES, DEFAULT_PROFILE, type Profile } from './profile';
 import { DEFAULT_CAPACITY_OVERRIDES } from './capacityOverrides';
 import { sanitizeOutlayFields } from './outlays';
 import { dedupeBankTransactions, dropMixedFormatTwins } from './bankDedup';
@@ -30,6 +32,8 @@ import { sanitizeSkatteetatenData } from './skatteetaten/model';
 import { sanitizeCompanyModel, DEFAULT_COMPANY_MODEL } from './companyCost';
 import { coerceNumber } from './sanitizePayload';
 import { EMPTY_HOLDINGS, sanitizeHoldings } from './holdings/model';
+import { isPortfolioAccountType, portfolioAccountFields } from './holdings/askRoom';
+import { isIsoDay } from './holdings/dates';
 import { EMPTY_COMPANIES, sanitizeCompanies } from './companies';
 import { EMPTY_REMINDERS, sanitizeReminders } from './reminders';
 import { sanitizeTouched } from './provenance';
@@ -117,13 +121,46 @@ function readBsuTotalDeposited(v: unknown): { bsuTotalDeposited?: number } {
   return n !== undefined && n >= 0 ? { bsuTotalDeposited: n } : {};
 }
 
+/** The pension merged over its default. A row of pension from abroad the server would
+ *  refuse (`isForeignPensions` in server/payload.js) is repaired or dropped here. */
+const readPension = (base: Pension): FieldRead<'pension'> => (data) => {
+  const p = mergedWith('pension', base)(data);
+  return p === ABSENT || p.foreignPensions === undefined
+    ? p : { ...p, foreignPensions: readForeignPensions(p.foreignPensions) };
+};
+
+/** The profile with its spouse fields (src/lib/spouse.ts) as the server accepts
+ *  them (`isProfile` in server/payload.js), or left out: a bad one from a
+ *  hand-edited backup would else make it refuse every save. */
+function readProfile({ civilStatus, spouseNetWealth, interestSharePct, ...rest }: Profile): Profile {
+  const wealth = coerceNumber(spouseNetWealth);
+  const pct = coerceNumber(interestSharePct);
+  return {
+    ...rest,
+    ...(civilStatus && CIVIL_STATUSES.includes(civilStatus) ? { civilStatus } : {}),
+    ...(wealth !== undefined ? { spouseNetWealth: wealth } : {}),
+    ...(pct !== undefined && pct >= 0 && pct <= 100 ? { interestSharePct: pct } : {}),
+  };
+}
+
 /** Optional `assets.bsuUsed`: only `true` is kept. Anything else (false, a
  *  string, null) reads as not used and is dropped, so absent stays absent. */
 const readBsuUsed = (v: unknown): { bsuUsed?: true } => (v === true ? { bsuUsed: true } : {});
 
+/** Optional `assets.portfolioAccountType`, `assets.portfolioDeposits` and the day
+ *  they were typed in: a known type, a finite, non-negative amount and a real day are kept, anything else reads as not
+ *  entered and is dropped, so absent stays absent. */
+function readPortfolioAccount(type: unknown, deposits: unknown, asOf: unknown) {
+  const kr = coerceNumber(deposits);
+  return portfolioAccountFields(isPortfolioAccountType(type) ? type : undefined, kr !== undefined && kr >= 0 ? kr : undefined, isIsoDay(asOf) ? asOf : undefined);
+}
+
 // The object defaults live in FinanceContext (also imported by pages and used as
 // sanitize schemas), so they are injected rather than moved — keeping this module
 // free of any value import from the context (no import cycle).
+/** The monthly income a new user starts with, until a salary or their own income is in. */
+export const EXAMPLE_INCOME = 55000;
+
 export interface PayloadDefaults {
   assets: FieldValue<'assets'>;
   loan: FieldValue<'loan'>;
@@ -142,11 +179,12 @@ export interface PayloadDefaults {
 export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
   return {
     // ── Group A: default-on-absent (load) / leave-on-absent (import) ──
-    income: { group: 'reset', demo: 'personal', read: whenDefined('income'), default: 55000 },
+    income: { group: 'reset', demo: 'personal', read: whenDefined('income'), default: EXAMPLE_INCOME },
     monthlyIncomes: { group: 'reset', demo: 'personal', read: whenDefined('monthlyIncomes'), default: {} },
     savingsMonthOverrides: { group: 'reset', demo: 'personal', read: whenDefined('savingsMonthOverrides'), default: {} },
     payslips: { group: 'reset', demo: 'personal', read: whenDefined('payslips'), default: {} },
     netWorthHistory: { group: 'reset', demo: 'personal', read: whenDefined('netWorthHistory'), default: {} },
+    netWorthHistoryDeductions: { group: 'reset', demo: 'personal', read: whenDefined('netWorthHistoryDeductions'), default: {} },
     balanceSnapshots: {
       group: 'reset', demo: 'personal', default: {},
       read: (data) => (data.balanceSnapshots !== undefined
@@ -186,7 +224,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
       group: 'reset', demo: 'personal', default: d.assets,
       read: (data) => {
         if (!data.assets) return ABSENT;
-        const { bsuTotalDeposited, bsuUsed, ...a } = data.assets;
+        const { bsuTotalDeposited, bsuUsed, portfolioAccountType, portfolioDeposits, portfolioDepositsAsOf, ...a } = data.assets;
         return {
           ...d.assets, ...a, savings: 0, savingsAccounts: migrateSavingsAccounts(a),
           // Absent stays absent, so loading an older blob doesn't dirty it.
@@ -194,11 +232,12 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
           ...(a.bufferEarmarks !== undefined ? { bufferEarmarks: sanitizeBufferEarmarks(a.bufferEarmarks) } : {}),
           ...readBsuTotalDeposited(bsuTotalDeposited),
           ...readBsuUsed(bsuUsed),
+          ...readPortfolioAccount(portfolioAccountType, portfolioDeposits, portfolioDepositsAsOf),
         };
       },
     },
     loan: { group: 'reset', demo: 'personal', read: whenTruthy('loan'), default: d.loan },
-    pension: { group: 'reset', demo: 'personal', read: mergedWith('pension', d.pension), default: d.pension },
+    pension: { group: 'reset', demo: 'personal', read: readPension(d.pension), default: d.pension },
     recurringTemplates: { group: 'reset', demo: 'personal', read: whenDefined('recurringTemplates'), default: [] },
     housingMode: { group: 'reset', demo: 'personal', read: whenOneOf('housingMode', ['first_buyer', 'homeowner', 'transitioning']), default: 'first_buyer' },
     homeowner: { group: 'reset', demo: 'personal', read: mergedWith('homeowner', d.homeowner), default: d.homeowner },
@@ -240,7 +279,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
       read: (data) => (data.reminders === undefined ? ABSENT : sanitizeReminders(data.reminders)),
     },
     aiContext: { group: 'reset', demo: 'personal', read: whenString('aiContext'), default: '' },
-    profile: { group: 'preserve', demo: 'personal', read: mergedWith('profile', DEFAULT_PROFILE) },
+    profile: { group: 'preserve', demo: 'personal', read: (data) => (data.profile ? { ...DEFAULT_PROFILE, ...readProfile(data.profile) } : ABSENT) },
     // Manual overrides of an auto-derived figure. `null` means "follow auto" and
     // is a real value, so these read with `whenDefined` (not `whenTruthy`, which
     // would swallow both null and a legitimate 0).
@@ -290,6 +329,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
     bonuses: { group: 'preserve', demo: 'personal', read: whenArray('bonuses') },
     overtime: { group: 'preserve', demo: 'personal', read: whenArray('overtime') },
     hoursSnapshots: { group: 'preserve', demo: 'personal', read: whenArray('hoursSnapshots') },
+    billedHours: { group: 'preserve', demo: 'personal', read: (data) => (Array.isArray(data.billedHours) ? sanitizeBilledHours(data.billedHours) : ABSENT) },
     goals: { group: 'preserve', demo: 'personal', read: whenArray('goals') },
     savingsAllocations: { group: 'preserve', demo: 'personal', read: whenArray('savingsAllocations') },
     region: { group: 'preserve', demo: 'preference', read: whenOneOf('region', ['no', 'generic']) },

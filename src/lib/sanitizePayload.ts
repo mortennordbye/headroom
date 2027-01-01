@@ -6,6 +6,10 @@
 // caller's `{...DEFAULT, ...data}` merge fills the gap. It never removes or
 // rewrites non-numeric data. Pure + unit-tested; applied at the apply boundary.
 
+import { currentMonthKey } from './date';
+import { repairLoanFields } from './rateHistory';
+import { HOME_USE_MAX, HOME_USE_VALUES } from './secondHome';
+
 /**
  * A finite number, or undefined if the value can't be one.
  *
@@ -77,6 +81,7 @@ const ARRAY_ITEM_SCHEMAS: Record<string, object> = {
   dailyTransactions: { amount: 0 },
   bonuses: { amount: 0 },
   overtime: { amount: 0 },
+  jobs: { billingRate: 0, commissionPct: 0 },
   // A percentage row carries its share here; an imported "50" as a string must
   // coerce, or the resolver reads it as absent and the row silently freezes.
   savingsAllocations: { percent: 0, amount: 0 },
@@ -117,6 +122,32 @@ function withPaymentFlag(key: string, raw: object, item: Record<string, unknown>
     return rest;
   }
   return item;
+}
+
+// A fixed expense's switches are true, false or absent: the server refuses to save
+// anything else, so another value is dropped (off).
+function dropBadSwitches(e: unknown): unknown {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return e;
+  const bad = (['followsLoan', 'rollover'] as const).filter(k => k in e && typeof (e as Record<string, unknown>)[k] !== 'boolean');
+  return bad.length ? Object.fromEntries(Object.entries(e).filter(([k]) => !(bad as string[]).includes(k))) : e;
+}
+
+// How the owner uses a second home. A value the server would refuse is dropped, so
+// the field reads as its default; a 0 in its place would change the tax.
+function repairHomeUse(scenario: unknown): unknown {
+  if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) return scenario;
+  const s: Record<string, unknown> = { ...(scenario as Record<string, unknown>) };
+  for (const [k, values] of Object.entries(HOME_USE_VALUES)) {
+    if (k in s && !(values as readonly unknown[]).includes(s[k])) delete s[k];
+  }
+  for (const [k, max] of Object.entries(HOME_USE_MAX)) {
+    if (!(k in s)) continue;
+    const n = coerceNumber(s[k]);
+    if (n === undefined || n < 0 || n > max) delete s[k];
+    else s[k] = n;
+  }
+  if ('wealthTaxFromBalances' in s && typeof s.wealthTaxFromBalances !== 'boolean') delete s.wealthTaxFromBalances;
+  return s;
 }
 
 // Schemas (default objects) for the nested numeric objects, keyed by their
@@ -185,6 +216,17 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
     out.pension = rest;
   }
 
+  // The mortgage, the planned loan and the debts: loan type and past rates.
+  const repairLoans = (slices: Record<string, unknown>, month: string) => {
+    for (const key of ['homeowner', 'loan'] as const) if (slices[key]) slices[key] = repairLoanFields(slices[key], month);
+    for (const key of ['debts', 'secondHomeScenarios'] as const) {
+      if (Array.isArray(slices[key])) slices[key] = slices[key].map((x: unknown) => repairLoanFields(x, month));
+    }
+    if (Array.isArray(slices.fixedExpenses)) slices.fixedExpenses = slices.fixedExpenses.map(dropBadSwitches);
+  };
+  repairLoans(out, currentMonthKey());
+  if (Array.isArray(out.secondHomeScenarios)) out.secondHomeScenarios = out.secondHomeScenarios.map(repairHomeUse);
+
   for (const key of NUMBER_RECORDS) {
     if (out[key] && typeof out[key] === 'object') {
       out[key] = coerceNumberRecord(out[key]);
@@ -199,6 +241,22 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
           : item,
       );
     }
+  }
+
+  // What was taken out of a recorded total: a value that is no number is dropped,
+  // so the month reads as not answered.
+  const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (isObject(out.netWorthHistoryDeductions)) {
+    out.netWorthHistoryDeductions = Object.fromEntries(Object.entries(out.netWorthHistoryDeductions).flatMap(([month, d]) => {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !isObject(d)) return [];
+      const kept = Object.fromEntries(['debt', 'coOwners', 'ownPct', 'debtPct'].flatMap((k) => {
+        const n = coerceNumber(d[k]);
+        return n === undefined || (k !== 'coOwners' && n < 0) ? [] : [[k, n]];
+      }));
+      return Object.keys(kept).length ? [[month, kept]] : [];
+    }));
+  } else if (out.netWorthHistoryDeductions !== undefined) {
+    delete out.netWorthHistoryDeductions;
   }
 
   // Balance snapshots hold nested copies of the schema objects (assets, loan,
@@ -224,6 +282,7 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
               : item,
           );
         }
+        if (s.debtsEstimated !== undefined && s.debtsEstimated !== true) delete s.debtsEstimated;
         // v2/v3 snapshot fields: the month's fixed-expense envelopes and its
         // savings, forward assumptions and category budgets. Same 'zero' policy
         // as the rest of the snapshot (no downstream default merge) so a
@@ -247,6 +306,7 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
         if (s.categoryBudgets && typeof s.categoryBudgets === 'object' && !Array.isArray(s.categoryBudgets)) {
           s.categoryBudgets = coerceNumberRecord(s.categoryBudgets);
         }
+        repairLoans(s, month);
         cleaned[month] = s;
       } else {
         cleaned[month] = snap;

@@ -17,7 +17,7 @@ const mockCtx = {
   assets: { savingsAccounts: [] },
   debts: [],
   housingMode: 'first_buyer' as HousingMode,
-  formatCurrency: (n: number) => `${Math.round(n)} kr`,
+  formatCurrencyShort: (n: number) => `${Math.round(n)} kr`,
   currentMonth: new Date(),
   savingsAllocations: [] as SavingsAllocation[],
   addSavingsAllocation: vi.fn(),

@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Printer, PieChart, CalendarRange } from 'lucide-react';
 import { format } from 'date-fns';
+import { usePct } from '../hooks/usePct';
 import { useFinance } from '../context/FinanceContext';
 import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
 import { SummaryTile } from '../components/ui/SummaryTile';
+import { isFilledMonth } from '../lib/historyGaps';
 import { yearReview, availableReportYears, reviewMonthIncome } from '../lib/yearReview';
 import { isCategoryKey, categoryMeta } from '../lib/categories';
 import { monthsBetween, yearOf, currentMonthKey } from '../lib/date';
@@ -15,11 +17,12 @@ import TaxSettlementCard from '../components/TaxSettlementCard';
 
 const YearReviewPage: React.FC = () => {
   const {
-    t, lang, formatCurrency,
+    t, lang, formatCurrencyShort: formatCurrency,
     nonTransferTransactions, dailyTransactions, internalTransferIds, monthlyIncomes, derivedNetMonthlyFor,
-    fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, payslips, balanceSnapshots, netWorthHistory, netWorth,
+    fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, payslips, balanceSnapshots, netWorthHistory, historyStores, historyGaps, netWorth,
     assets,
   } = useFinance();
+  const { fmtPct } = usePct();
   const ty = t.yearReview;
   const dateLocale = dateFnsLocale(lang);
   const nowMonthKey = currentMonthKey();
@@ -51,10 +54,10 @@ const YearReviewPage: React.FC = () => {
     return yearReview(year, {
       transactions: nonTransferTransactions, incomeByMonth, totalFixedExpenses: totalFor,
       fixedExpenses: fixedFor, savings: cashflowSavings,
-      payslips, snapshots: balanceSnapshots, netWorthHistory,
+      payslips, snapshots: balanceSnapshots, netWorthHistory, historyGaps, isFilled: m => isFilledMonth(historyStores, m),
       currentNetWorth: netWorth, nowMonthKey,
     });
-  }, [year, nonTransferTransactions, dailyTransactions, internalTransferIds, monthlyIncomes, derivedNetMonthlyFor, fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, assets.savingsAccounts, payslips, balanceSnapshots, netWorthHistory, netWorth, nowMonthKey]);
+  }, [year, nonTransferTransactions, dailyTransactions, internalTransferIds, monthlyIncomes, derivedNetMonthlyFor, fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, assets.savingsAccounts, payslips, balanceSnapshots, netWorthHistory, historyStores, historyGaps, netWorth, nowMonthKey]);
 
   const hasData = review.months.length > 0 && (review.totalIncome > 0 || review.totalSpending > 0 || review.totalSaved > 0);
   const monthLabel = (m: string) => format(new Date(`${m}-01T00:00:00`), 'MMM', { locale: dateLocale });
@@ -121,7 +124,7 @@ const YearReviewPage: React.FC = () => {
             />
             <SummaryTile
               label={ty.savingsRate}
-              value={review.savingsRate != null ? `${review.savingsRate}%` : '—'}
+              value={review.savingsRate != null ? fmtPct(review.savingsRate) : '—'}
               sub={review.rateMonths === 0 ? ty.noRateMonths
                 : review.rateMonths === review.months.length ? undefined
                   : review.rateMonths === 1 ? ty.rateFromOneMonth
@@ -131,9 +134,12 @@ const YearReviewPage: React.FC = () => {
             <SummaryTile
               label={ty.netWorthChange}
               value={review.netWorthChange != null ? signed(review.netWorthChange) : '—'}
-              sub={review.netWorthChange != null && review.netWorthStartMonth && review.netWorthStartMonth !== review.months[0]
-                ? ty.netWorthFrom.replace('{month}', format(new Date(`${review.netWorthStartMonth}-01T00:00:00`), 'MMMM', { locale: dateLocale }))
-                : undefined}
+              sub={[
+                review.netWorthChange != null && review.netWorthStartMonth && review.netWorthStartMonth !== review.months[0]
+                  && ty.netWorthFrom.replace('{month}', format(new Date(`${review.netWorthStartMonth}-01T00:00:00`), 'MMMM', { locale: dateLocale })),
+                review.netWorthLeftOut.length > 0 && ty.netWorthLeftOut,
+                review.netWorthEstimated && t.historyFill.estimated,
+              ].filter(Boolean).join(', ') || undefined}
               color={review.netWorthChange == null ? undefined : review.netWorthChange >= 0 ? 'var(--positive)' : 'var(--negative)'}
             />
           </div>
@@ -143,7 +149,7 @@ const YearReviewPage: React.FC = () => {
             <Card padding="lg">
               <div className="flex items-center gap-2 pb-4 mb-4 border-b" style={{ borderColor: 'var(--border)' }}>
                 <PieChart size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-                <SectionLabel>{ty.topCategories}</SectionLabel>
+                <SectionLabel as="h2">{ty.topCategories}</SectionLabel>
               </div>
               {review.topCategories.length === 0 ? (
                 <p className="text-[13px]" style={{ color: 'var(--text-3)' }}>{ty.noData}</p>
@@ -151,7 +157,7 @@ const YearReviewPage: React.FC = () => {
                 <ul className="space-y-3">
                   {review.topCategories.map((c) => {
                     const label = isCategoryKey(c.category) ? t.categoryLabels[c.category] : c.category;
-                    const color = categoryMeta(c.category)?.color ?? 'var(--text-dim)';
+                    const color = categoryMeta(c.category)?.color ?? 'var(--chart-6)';
                     return (
                       <li key={c.category}>
                         <div className="flex items-baseline justify-between gap-3 mb-1">
@@ -172,7 +178,7 @@ const YearReviewPage: React.FC = () => {
             <Card padding="lg">
               <div className="flex items-center gap-2 pb-4 mb-4 border-b" style={{ borderColor: 'var(--border)' }}>
                 <CalendarRange size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-                <SectionLabel>{ty.monthlyTitle}</SectionLabel>
+                <SectionLabel as="h2">{ty.monthlyTitle}</SectionLabel>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-[12px] tabular-nums">
@@ -194,7 +200,7 @@ const YearReviewPage: React.FC = () => {
                         <td className="py-1.5 pl-3 text-right font-mono" style={{ color: 'var(--text-2)' }}>{formatCurrency(r.expenses)}</td>
                         <td className="py-1.5 pl-3 text-right font-mono" style={{ color: 'var(--text-2)' }}>{formatCurrency(r.saved)}</td>
                         <td className="py-1.5 pl-3 text-right font-mono" style={{ color: r.net >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{signed(r.net)}</td>
-                        <td className="py-1.5 pl-3 text-right font-mono" style={{ color: 'var(--text-3)' }}>{r.measured ? `${r.rate}%` : '—'}</td>
+                        <td className="py-1.5 pl-3 text-right font-mono" style={{ color: 'var(--text-3)' }}>{r.measured ? fmtPct(r.rate) : '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -205,7 +211,7 @@ const YearReviewPage: React.FC = () => {
                       <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(review.totalSpending)}</td>
                       <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(review.totalSaved)}</td>
                       <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: review.totalNet >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{signed(review.totalNet)}</td>
-                      <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: 'var(--text-2)' }}>{review.savingsRate != null ? `${review.savingsRate}%` : '—'}</td>
+                      <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: 'var(--text-2)' }}>{review.savingsRate != null ? fmtPct(review.savingsRate) : '—'}</td>
                     </tr>
                   </tfoot>
                 </table>

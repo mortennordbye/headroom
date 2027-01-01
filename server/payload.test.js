@@ -14,9 +14,36 @@ describe('isValidFinancePayload', () => {
   it('accepts outlay rows (segment and refunded mark) and outlay rules', () => {
     const rows = [
       { id: 'a', date: '2026-11-24', description: 'Lunsj', amount: 400, segment: 'outlay', outlayRefund: { month: '2026-12', source: 'manual' } },
+      { id: 'c', date: '2026-11-24', description: 'Hotell', amount: 900, segment: 'outlay', outlayRefund: { month: '2026-12', source: 'manual', amount: 200, settled: '2026-12', earlier: [{ month: '2026-11', source: 'payslip', ref: '3-2026', amount: 300 }] } },
       { id: 'b', date: '2026-11-25', description: 'Refusjon', amount: 400, kind: 'income', segment: 'outlay' },
     ];
     expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows, outlayRules: [{ id: 'o', match: 'Lunsj' }] })).toBe(true);
+  });
+
+  it('accepts the other account of a transaction as text only', () => {
+    const valid = (n) => isValidFinancePayload({ ...blob(), dailyTransactions: [{ id: 'a', date: '2026-11-24', description: 'x', amount: 1, counterpartyAccountNumber: n }] });
+    expect([valid(undefined), valid('12345678903'), valid(12345678903), valid(null), valid({})]).toEqual([true, true, false, false, false]);
+  });
+
+  it('accepts a profile as absent or with usable spouse figures, nothing else', () => {
+    for (const ok of [{}, { name: 'A', riskProfile: 'low' }, { civilStatus: 'married', spouseNetWealth: -5, interestSharePct: 100 }]) {
+      expect(isValidFinancePayload({ ...blob(), profile: ok })).toBe(true);
+    }
+    for (const bad of [[], 'x', { civilStatus: 'cohabitant' }, { spouseNetWealth: '5' }, { spouseNetWealth: NaN }, { interestSharePct: 101 }, { interestSharePct: -1 }]) {
+      expect(isValidFinancePayload({ ...blob(), profile: bad })).toBe(false);
+    }
+    expect(isValidFinancePayload(blob({ coOwners: [{ id: 'a', name: 'A', ownershipPct: 50, spouse: true }] }))).toBe(true);
+    expect(isValidFinancePayload(blob({ coOwners: [{ id: 'a', name: 'A', ownershipPct: 50, spouse: 'yes' }] }))).toBe(false);
+  });
+
+  it('accepts the own-use fields of a second home in their range, nothing else', () => {
+    const scenarios = (s) => ({ ...blob(), secondHomeScenarios: [{ id: 'sh1', name: 'A', ...s }] });
+    for (const ok of [{}, { homeUse: 'own', letTerm: 'short', letScope: 'whole', ownSharePct: 0, letMonths: 12, livedMonths: 24, wealthTaxFromBalances: false }, { homeUse: 'holiday', holidayYears: 8 }]) {
+      expect(isValidFinancePayload(scenarios(ok))).toBe(true);
+    }
+    for (const bad of [{ homeUse: 'x' }, { letTerm: null }, { letScope: 1 }, { ownSharePct: 101 }, { letMonths: 13 }, { livedMonths: -1 }, { holidayYears: '5' }, { wealthTaxFromBalances: 'yes' }]) {
+      expect(isValidFinancePayload(scenarios(bad))).toBe(false);
+    }
   });
 
   it('accepts reminders as absent or an object of objects, nothing else', () => {
@@ -56,6 +83,18 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows })).toBe(true);
   });
 
+  it('accepts pension.foreignPensions as absent or a list of well-formed rows', () => {
+    const row = { id: 'a', name: 'IRA', country: 'USA', kind: 'account', amount: 100, startAge: 67, growthRate: 5, payoutYears: 10, tax: 'pension' };
+    const ok = (foreignPensions) => isValidFinancePayload({ ...blob(), pension: { otpBalance: 0, foreignPensions } });
+    expect(ok(undefined)).toBe(true);
+    expect(ok([])).toBe(true);
+    expect(ok([row, { id: 'i', name: 'P', country: 'UK', kind: 'income', amount: 5, per: 'month', startAge: 68, tax: 'percent', taxPct: 15, currency: 'GBP', foreignAmount: 1 }])).toBe(true);
+    for (const bad of [
+      {}, [null], [{ ...row, id: '' }], [{ ...row, amount: -1 }], [{ ...row, amount: '1' }], [{ ...row, startAge: 200 }], [{ ...row, tax: 'none' }],
+      [{ ...row, kind: 'x' }], [{ ...row, payoutYears: 0 }], [{ ...row, taxPct: 101 }], [{ ...row, inWealthTax: 'yes' }], Array(51).fill(row),
+    ]) expect(ok(bad)).toBe(false);
+  });
+
   it('accepts assets.bufferEarmarks as absent or a list of well-formed rows', () => {
     expect(isValidFinancePayload(blob({ bufferEarmarks: [] }))).toBe(true);
     expect(isValidFinancePayload(blob({ bufferEarmarks: [{ id: 'e', label: 'Ferie', amount: 100, until: '2027-06' }] }))).toBe(true);
@@ -64,6 +103,37 @@ describe('isValidFinancePayload', () => {
       {}, [null], [{ id: 'e', label: 'x', amount: -1 }], [{ id: 'e', label: 'x', amount: '100' }],
       [{ label: 'x', amount: 1 }], [{ id: 'e', label: 'x', amount: 1, until: '2027-13' }],
     ]) expect(isValidFinancePayload(blob({ bufferEarmarks: bad }))).toBe(false);
+  });
+
+  it('accepts the portfolio account as absent, a known type and an amount of 0 or more', () => {
+    for (const a of [{}, { portfolioAccountType: 'ordinary' }, { portfolioAccountType: 'aksjesparekonto', portfolioDeposits: 0 }, { portfolioDeposits: 5, portfolioDepositsAsOf: '2026-05-03' }]) {
+      expect(isValidFinancePayload(blob(a))).toBe(true);
+    }
+    for (const a of [{ portfolioAccountType: 'x' }, { portfolioAccountType: null }, { portfolioDeposits: -1 }, { portfolioDeposits: '5' }, { portfolioDeposits: null }, { portfolioDepositsAsOf: '2026-05' }, { portfolioDepositsAsOf: 5 }, { portfolioDepositsAsOf: null }]) {
+      expect(isValidFinancePayload(blob(a)), JSON.stringify(a)).toBe(false);
+    }
+  });
+
+  it('accepts followsLoan on a fixed expense as absent or a boolean', () => {
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', followsLoan: true }, { id: 'f' }]))).toBe(true);
+    for (const followsLoan of [null, 'true', 1]) expect(isValidFinancePayload(blob({}, [{ id: 'e', followsLoan }]))).toBe(false);
+  });
+
+  it('accepts loan types and past rates as absent or well-formed, nothing else', () => {
+    const ok = { homeowner: { loanType: 'serial', rateHistory: [{ ratePct: 4.5, until: '2026-06' }] }, loan: { loanType: 'annuity' }, debts: [{ id: 'd', loanType: 'serial', rateHistory: [{ ratePct: 0, until: '2026-06' }] }, { id: 'e' }] };
+    expect(isValidFinancePayload({ ...blob(), ...ok })).toBe(true);
+    expect(isValidFinancePayload({ ...blob(), homeowner: { rateHistory: [] }, loan: {}, debts: [] })).toBe(true);
+    for (const bad of [
+      { homeowner: { loanType: 'x' } }, { secondHomeScenarios: [{ id: 's', loanType: 1 }] }, { loan: { loanType: null } }, { debts: [{ id: 'd', loanType: 1 }] }, { debts: [{ id: 'd', rateHistory: [{ ratePct: 1 }] }] },
+      ...[{}, [null], [{ ratePct: '4', until: '2026-06' }], [{ ratePct: -1, until: '2026-06' }], [{ ratePct: 4, until: '2026-13' }]]
+        .map((rateHistory) => ({ homeowner: { rateHistory } })),
+    ]) expect(isValidFinancePayload({ ...blob(), ...bad })).toBe(false);
+  });
+
+  it('accepts the interest on the loan before a move as absent or a year with an amount, nothing else', () => {
+    const on = (priorLoanInterest) => isValidFinancePayload({ ...blob(), homeowner: { priorLoanInterest } });
+    for (const ok of [undefined, { year: 2026, amount: 0 }, { year: 2026, amount: 37270.5 }]) expect(on(ok)).toBe(true);
+    for (const bad of [null, 5, [], {}, { year: 2026 }, { year: '2026', amount: 1 }, { year: 2026.5, amount: 1 }, { year: 2026, amount: -1 }, { year: 2026, amount: '1' }]) expect(on(bad)).toBe(false);
   });
 
   it('accepts assets.bsuUsed as absent or a boolean, nothing else', () => {
@@ -144,5 +214,27 @@ describe('isValidFinancePayload', () => {
   it("accepts a fixed expense's rollover switch only as a boolean", () => {
     expect(isValidFinancePayload(blob({}, [{ id: 'e', rollover: true }]))).toBe(true);
     expect(isValidFinancePayload(blob({}, [{ id: 'e', rollover: 'yes' }]))).toBe(false);
+  });
+
+  it('checks billed hours and a job\'s billing fields', () => {
+    const row = { id: 'b', jobId: 'j', periodMonth: '2026-10', hours: 120, rate: 1200 };
+    const ok = (billedHours, jobs = []) => isValidFinancePayload({ ...blob({}, []), billedHours, jobs });
+    expect(ok(undefined)).toBe(true);
+    expect(ok([row])).toBe(true);
+    for (const bad of ['x', [null], [{ ...row, hours: -1 }], [{ ...row, rate: '1200' }], [{ ...row, hours: null }], [{ ...row, periodMonth: '2026-13' }], [{ ...row, jobId: undefined }]]) {
+      expect(ok(bad)).toBe(false);
+    }
+    expect(ok([], [{ id: 'j', billingRate: 1200, commissionPct: 5 }])).toBe(true);
+    expect(ok([], [{ id: 'j', billingRate: '1200' }])).toBe(false);
+  });
+
+  it('takes amounts out of a recorded total by month, and an estimate mark on a stored month', () => {
+    const ok = (netWorthHistoryDeductions, balanceSnapshots) => isValidFinancePayload({ ...blob({}, []), netWorthHistoryDeductions, balanceSnapshots });
+    expect(ok(undefined)).toBe(true);
+    expect(ok({ '2026-05': { debt: 0 }, '2026-06': { debt: 1000, coOwners: -5, ownPct: 50, debtPct: 0 } }, { '2026-07': { debtsEstimated: true } })).toBe(true);
+    for (const bad of [[], 'x', { '2026-13': { debt: 1 } }, { '2026-05': 5 }, { '2026-05': { debt: -1 } }, { '2026-05': { debt: '1' } }, { '2026-05': { coOwners: null } }]) {
+      expect(ok(bad)).toBe(false);
+    }
+    expect(ok(undefined, { '2026-07': { debtsEstimated: 'yes' } })).toBe(false);
   });
 });

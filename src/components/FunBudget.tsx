@@ -1,4 +1,5 @@
 import { Smile } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance } from '../context/FinanceContext';
 import { ProgressBar } from './ui/ProgressBar';
 import { Card } from './ui/Card';
@@ -27,7 +28,8 @@ function FunStat({ label, value, negative, highlight }: FunStatProps) {
 }
 
 export default function FunBudget() {
-  const { t, reconciliation, formatCurrency } = useFinance();
+  const { t, reconciliation, formatCurrencyShort: formatCurrency } = useFinance();
+  const { fmtPct } = usePct();
 
   // Driven by the entertainment envelope (a fixed expense linked to the
   // canonical 'entertainment' category — see src/lib/envelopes.ts). Hidden
@@ -47,7 +49,7 @@ export default function FunBudget() {
       <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
         <div className="flex items-center gap-2">
           <Smile size={13} className="text-[var(--text-2)]" />
-          <SectionLabel>{t.funBudget}</SectionLabel>
+          <SectionLabel as="h2">{t.funBudget}</SectionLabel>
         </div>
         <span className="text-[11px] font-mono text-[var(--text-2)]">
           {t.categoryLabels.entertainment} — {formatCurrency(funBudget)}
@@ -72,11 +74,11 @@ export default function FunBudget() {
         <ProgressBar
           pct={pct}
           heightClass="h-3"
-          color={pct >= 100 ? 'var(--negative)' : pct >= 75 ? 'var(--brass)' : 'var(--positive)'}
+          color={pct >= 100 ? 'var(--rust)' : pct >= 75 ? 'var(--brass)' : 'var(--positive)'}
         />
         <div className="flex justify-between text-[10px] text-[var(--text-2)]">
           <span>0</span>
-          <span>{Math.round(pct)}% {t.common.used}</span>
+          <span>{fmtPct(pct, 0)} {t.common.used}</span>
           <span>{formatCurrency(funBudget)}</span>
         </div>
       </div>

@@ -25,7 +25,7 @@ import { getDemoData } from './demoData';
 import type {
   ExportPayload, Assets, LoanData, Pension, HomeownerData, TransitionData,
   FixedExpense, Debt, DailyTransaction, TransactionTemplate, BalanceSnapshot,
-  MonthlyPayslip, JobEntry, SalaryEntry, BonusEntry, OvertimeEntry, HoursSnapshot, Goal, Residence,
+  MonthlyPayslip, JobEntry, SalaryEntry, BonusEntry, OvertimeEntry, HoursSnapshot, BilledHoursEntry, Goal, Residence,
 } from '../context/FinanceContext';
 import type { CategoryRule } from './categorize';
 import type { LabelRule } from './labelRules';
@@ -76,6 +76,7 @@ const canonicalAssets: Assets = {
   coOwners: [{ id: 'coo-1', name: 'Medeier 1', ownershipPct: 50, debtSharePct: 40, since: '2024-03', until: '2026-01' }],
   bufferEarmarks: [{ id: 'em-1', label: 'Feriepengetrekk', amount: 25000, until: '2027-06' }, { id: 'em-2', label: 'Bilservice', amount: 6000 }],
   bsuTotalDeposited: 321,
+  portfolioAccountType: 'aksjesparekonto', portfolioDeposits: 101, portfolioDepositsAsOf: '2026-05-03',
   bsuUsed: true,
 };
 const canonicalLoan: LoanData = {
@@ -83,7 +84,7 @@ const canonicalLoan: LoanData = {
   termingebyr: 60, etableringsgebyr: 2, betingetLaan: 2000000, kjoepesum: 3000000, gyldigTil: '1. jan 2030',
 };
 const canonicalPension: Pension = {
-  otpBalance: 100, otpEmployerPct: 6, otpEmployeePct: 1, otpGrowthRate: 4, otpIncludesBonuses: true, otpIncludesOvertime: true, otpJobId: 'j1',
+  otpBalance: 100, otpEmployerPct: 6, otpEmployeePct: 1, otpGrowthRate: 4, otpIncludesBonuses: true, otpIncludesOvertime: true, otpIncludesOnCall: false, otpUsesLastYearPay: true, otpJobId: 'j1',
   ipsBalance: 200, pkbBalance: 400, ipsAnnualContribution: 300, ipsGrowthRate: 6, birthYear: 1988, retirementAge: 68,
   folketrygdBeholdning: 850000, folketrygdSingle: false, pensionPayoutYears: 12, afpEligible: true,
   otpAutoPost: true, ipsAutoPost: true, otpLastPostedMonth: '2026-05', ipsLastPostedMonth: '2026-05',
@@ -118,11 +119,12 @@ const canonicalCategoryRules: CategoryRule[] = [{ id: 'cr-1', match: 'rema', cat
 const canonicalLabelRules: LabelRule[] = [{ id: 'lr-1', match: 'rema', label: 'Rema 1000' }];
 const canonicalTransferRules: TransferRule[] = [{ id: 'tr-1', match: 'morrow bank' }];
 const canonicalPayslips: Record<string, MonthlyPayslip> = { '2026-01': { gross: 60000, net: 42000, tax: 18000, base: 58000 } };
-const canonicalJobs: JobEntry[] = [{ id: 'job-1', startDate: '2024-01', endDate: null, employer: 'E', role: 'R', contractedHoursPerWeek: 37.5 }];
+const canonicalJobs: JobEntry[] = [{ id: 'job-1', startDate: '2024-01', endDate: null, employer: 'E', role: 'R', contractedHoursPerWeek: 37.5, billingRate: 1200, commissionPct: 5 }];
 const canonicalSalaries: SalaryEntry[] = [{ id: 'sal-1', jobId: 'job-1', effectiveDate: '2024-01', grossAnnual: 700000, changeType: 'initial' }];
-const canonicalBonuses: BonusEntry[] = [{ id: 'bon-1', date: '2026-01-01', amount: 40000, type: 'annual' }];
+const canonicalBonuses: BonusEntry[] = [{ id: 'bon-1', date: '2026-01-01', amount: 40000, type: 'annual', holidayPay: true }];
 const canonicalOvertime: OvertimeEntry[] = [{ id: 'ot-1', date: '2026-01-02', hours: 10, amount: 5000 }];
 const canonicalHours: HoursSnapshot[] = [{ id: 'hs-1', periodMonth: '2026-01', actualHoursPerWeek: 40 }];
+const canonicalBilled: BilledHoursEntry[] = [{ id: 'bil-1', jobId: 'job-1', periodMonth: '2026-01', hours: 130, rate: 1200 }];
 const canonicalGoals: Goal[] = [{ id: 'goal-1', name: 'Buffer', target: 100000, source: 'bufferAccount' }];
 const canonicalResidences: Residence[] = [{ id: 'res-1', address: 'Storgata 1', propertyType: 'borettslag', purchasePrice: 3800000, purchaseCosts: 12000, jointDebtShare: 350000, moveInDate: '2021-03', moveOutDate: null, salePrice: null, notes: '2-roms' }];
 const canonicalSecondHome: SecondHomeScenario[] = [{
@@ -132,7 +134,8 @@ const canonicalSecondHome: SecondHomeScenario[] = [{
   monthlyRent: 15000, vacancyPct: 5, monthlyOperatingCosts: 3000, deductibleCostsAnnual: 36000,
   renovationCost: 0, afterRepairValue: 4000000, refinanceLtvPct: 75,
   holdYears: 10, annualAppreciationPct: 3, saleAgentFeePct: 3, documentedImprovements: 0,
-  marginalWealthTaxPct: 0.85,
+  marginalWealthTaxPct: 0.85, wealthTaxFromBalances: true,
+  homeUse: 'own', letTerm: 'long', letScope: 'part', ownSharePct: 60, letMonths: 11, livedMonths: 24, holidayYears: 5,
 }];
 
 function fullPayload(): ExportPayload {
@@ -142,6 +145,7 @@ function fullPayload(): ExportPayload {
     savingsMonthOverrides: { '2026-02': 0 },
     payslips: canonicalPayslips,
     netWorthHistory: { '2026-01': 1234567 },
+    netWorthHistoryDeductions: { '2026-01': { debt: 1000 } },
     balanceSnapshots: { '2026-01': canonicalSnapshot },
     fixedExpenses: [{ id: 'fx-1', name: 'Huslån', amount: 16500, type: 'fixed' }],
     savings: [{ id: 'sv-1', name: 'Bufferkonto', amount: 2000, mode: 'amount' as const, destinationKind: 'bufferAccount' as const }],
@@ -185,6 +189,7 @@ function fullPayload(): ExportPayload {
     bonuses: canonicalBonuses,
     overtime: canonicalOvertime,
     hoursSnapshots: canonicalHours,
+    billedHours: canonicalBilled,
     goals: canonicalGoals,
     savingsAllocations: [
       { id: 'al-1', percent: 60, destinationKind: 'portfolio' as const },
@@ -266,21 +271,21 @@ function roundTrip(data: Partial<ExportPayload>, resetMissing: boolean, seed: Pa
 }
 
 describe('payloadRegistry — exhaustiveness', () => {
-  it('registers exactly the 72 persisted fields (currentMonth excluded)', () => {
-    expect(KEYS).toHaveLength(72);
+  it('registers exactly the 74 persisted fields (currentMonth excluded)', () => {
+    expect(KEYS).toHaveLength(74);
     expect(KEYS).not.toContain('currentMonth');
   });
 
-  it('partitions every field into reset (48) or preserve (24)', () => {
+  it('partitions every field into reset (49) or preserve (25)', () => {
     const reset = KEYS.filter((k) => registry[k].group === 'reset');
     const preserve = KEYS.filter((k) => registry[k].group === 'preserve');
-    expect(reset).toHaveLength(48);
-    expect(preserve).toHaveLength(24);
+    expect(reset).toHaveLength(49);
+    expect(preserve).toHaveLength(25);
     // The load/import distinction, locked field-for-field.
     expect(new Set(preserve)).toEqual(new Set([
       'lang', 'savingsTargetPercent', 'growthReturnRate', 'forecastAssumptions', 'houseGrowthRate',
       'cashGrowthRate', 'cryptoGrowthRate', 'displayCurrency', 'nokToUsd', 'customCurrencyCode',
-      'customCurrencyRate', 'jobs', 'salaries', 'residences', 'secondHomeScenarios', 'bonuses', 'overtime', 'hoursSnapshots', 'goals', 'savingsAllocations', 'region',
+      'customCurrencyRate', 'jobs', 'salaries', 'residences', 'secondHomeScenarios', 'bonuses', 'overtime', 'hoursSnapshots', 'billedHours', 'goals', 'savingsAllocations', 'region',
       'customTaxRatePct', 'hiddenNavItems', 'profile',
     ]));
   });
@@ -349,6 +354,24 @@ describe('payloadRegistry — BSU used', () => {
     for (const v of [undefined, false, 'true', 1, null]) {
       expect('bsuUsed' in withUsed(v), String(v)).toBe(false);
     }
+  });
+});
+
+describe('payloadRegistry — portfolio account', () => {
+  const read = (type: unknown, deposits: unknown, asOf?: unknown) => {
+    const { portfolioAccountType: _t, portfolioDeposits: _d, portfolioDepositsAsOf: _o, ...rest } = canonicalAssets;
+    const a = roundTrip({ ...fullPayload(), assets: { ...rest, portfolioAccountType: type, portfolioDeposits: deposits, portfolioDepositsAsOf: asOf } as Assets }, true).assets as Assets;
+    return { ...('portfolioAccountType' in a ? { type: a.portfolioAccountType } : {}), ...('portfolioDeposits' in a ? { deposits: a.portfolioDeposits } : {}), ...('portfolioDepositsAsOf' in a ? { asOf: a.portfolioDepositsAsOf } : {}) };
+  };
+
+  it('keeps valid values and drops the rest, so not entered stays absent', () => {
+    expect(read('aksjesparekonto', 0)).toEqual({ type: 'aksjesparekonto', deposits: 0 });
+    expect(read('ordinary', undefined)).toEqual({ type: 'ordinary' });
+    expect(read(undefined, undefined)).toEqual({});
+    for (const bad of [-1, NaN, 'abc', null, {}]) expect(read('other', bad), JSON.stringify(bad)).toEqual({});
+    expect(read('aksjesparekonto', 5, '2026-05-03')).toEqual({ type: 'aksjesparekonto', deposits: 5, asOf: '2026-05-03' });
+    for (const bad of ['2026-02-31', '2026-05', 5, null]) expect(read('aksjesparekonto', 5, bad), String(bad)).toEqual({ type: 'aksjesparekonto', deposits: 5 });
+    expect(read('aksjesparekonto', undefined, '2026-05-03')).toEqual({ type: 'aksjesparekonto' });
   });
 });
 
@@ -430,6 +453,17 @@ describe('payloadRegistry — special-case reads preserved', () => {
     // A partial pension keeps the default for keys it omits.
     const state = roundTrip({ pension: { otpBalance: 500 } as Pension }, false);
     expect(state.pension).toEqual({ ...defPension, otpBalance: 500 });
+  });
+
+  it('pension.foreignPensions round-trips, a broken row is repaired, and absent stays absent', () => {
+    const rows = [
+      { id: 'a', name: '401(k)', country: 'USA', kind: 'account', amount: 500_000, startAge: 65, growthRate: 5, payoutYears: 20, tax: 'free', inWealthTax: true, currency: 'USD', foreignAmount: 48_000 },
+      { id: 'i', name: 'State pension', country: 'UK', kind: 'income', amount: 6_000, per: 'month', startAge: 68, tax: 'percent', taxPct: 15 },
+    ] as Pension['foreignPensions'];
+    expect((roundTrip({ pension: { ...defPension, foreignPensions: rows } }, false).pension as Pension).foreignPensions).toEqual(rows);
+    expect('foreignPensions' in (roundTrip({ pension: defPension }, true).pension as Pension)).toBe(false);
+    const broken = [{ ...rows![0], amount: '1 000', startAge: 200 }] as unknown as Pension['foreignPensions'];
+    expect((roundTrip({ pension: { ...defPension, foreignPensions: broken } }, true).pension as Pension).foreignPensions).toEqual([{ ...rows![0], amount: 1000, startAge: 80 }]);
   });
 
   it('pension.pkbBalance round-trips, and an older pension without it gets the default', () => {
@@ -529,5 +563,28 @@ describe('payloadRegistry — companyModel', () => {
     const fixed = read({ companyModel: { mode: 'advanced', groups: [] } as unknown as ExportPayload['companyModel'] });
     expect(fixed).not.toBe(ABSENT);
     expect(fixed).toMatchObject({ mode: 'advanced', groups: [], selfGroupId: null, costs: DEFAULT_COMPANY_MODEL.costs });
+  });
+  it('keeps a group\'s commission, the client loss and the cash fields through save, export and import', () => {
+    const [first, ...rest] = DEFAULT_COMPANY_MODEL.groups;
+    const stored = { ...DEFAULT_COMPANY_MODEL, groups: [{ ...first, payType: 'commission' as const, commissionPct: 47, commissionCovers: 'all' as const }, ...rest], clientLoss: { active: true, sharePct: 20, months: 4, fromMonth: 3 }, hire: { active: true, year: 2026, groupId: first.id, count: 2, fromMonth: 4, rampMonths: 3, onceEach: 100_000 }, cash: { opening: 500_000, openingYear: 2026, payDays: 45 } };
+    expect(registry.companyModel.read(JSON.parse(JSON.stringify({ companyModel: stored })))).toEqual(stored);
+  });
+});
+
+describe('payloadRegistry — profile', () => {
+  const read = (profile: unknown) => registry.profile.read({ profile } as Partial<ExportPayload>);
+  it('drops spouse figures the server refuses, so an import cannot block every save', () => {
+    const rest = { name: 'A', riskProfile: 'low' };
+    for (const bad of [
+      { civilStatus: 'x' }, { civilStatus: null }, { spouseNetWealth: null }, { spouseNetWealth: 'much' }, { spouseNetWealth: NaN },
+      { interestSharePct: 120 }, { interestSharePct: -1 }, { interestSharePct: null },
+    ]) expect(read({ ...rest, ...bad })).toEqual(rest);
+  });
+  it('keeps the usable ones, numbers written as text included', () => {
+    expect(read({ civilStatus: 'married', spouseNetWealth: '-5000000', interestSharePct: '60' }))
+      .toEqual({ civilStatus: 'married', spouseNetWealth: -5_000_000, interestSharePct: 60 });
+    expect(read({ civilStatus: 'single', spouseNetWealth: 0, interestSharePct: 0 }))
+      .toEqual({ civilStatus: 'single', spouseNetWealth: 0, interestSharePct: 0 });
+    expect(read(undefined)).toBe(ABSENT);
   });
 });

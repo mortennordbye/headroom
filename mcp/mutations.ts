@@ -39,6 +39,8 @@
 //   `fixedExpenses`, as the savings plan panel's two buttons do.
 // - updateAssumptions and updateSettings write one top-level key per field
 //   (the Settings page keeps each as its own value).
+// - The "restore defaults" arguments also take the restored paths out of
+//   `touched`, as the pages' buttons do.
 // - updateEmployerCost writes `employerCostConfig`, `billingConfig` and
 //   `employerSalaryOverride`, the three slices the employer-cost page writes;
 //   a solve-for switch freezes the solved value into one of them, as the page does.
@@ -65,6 +67,7 @@ import type {
   JobEntry,
   SalaryEntry,
   SalaryChangeType,
+  BilledHoursEntry,
   BonusEntry,
   BonusType,
   OvertimeEntry,
@@ -81,10 +84,11 @@ import type {
   TransitionData,
 } from '../src/context/FinanceContext';
 import { diff, type FieldChange } from './util';
-import { birthYearFrom, type RiskProfile, type IncomeStability } from '../src/lib/profile';
-import { clearPaymentUnknown } from '../src/lib/debt';
+import { birthYearFrom, type CivilStatus, type RiskProfile, type IncomeStability } from '../src/lib/profile';
+import { clearPaymentUnknown, keepSerialPrincipal } from '../src/lib/debt';
+import { currentMortgage } from '../src/lib/existingMortgage';
 import { shareEnvelopeRollover } from '../src/lib/envelopes';
-import { osloMonthKey, addMonthsKey, lastPayday } from '../src/lib/date';
+import { osloMonthKey, addMonthsKey } from '../src/lib/date';
 import {
   resolveSavingsAmounts, resolveSavingsForMonth, savingsBase, percentOfSavingsBase, draftSavingsRows, savingsForMonth,
 } from '../src/lib/savingsRate';
@@ -94,18 +98,24 @@ import {
 import { planPaydownTotal, allocationTargetOptions, destinationKey, type SavingsAllocation } from '../src/lib/savingsAllocation';
 import { markGainReview } from '../src/lib/gainReview';
 import { bsuDepositedAfterPosting } from '../src/lib/bsu';
+import { depositsAfterTransfer, portfolioAccount, portfolioAccountFields, type PortfolioAccountType } from '../src/lib/holdings/askRoom';
+import { sanitizeHoldings } from '../src/lib/holdings/model';
 import { isOutlay, resolveSegment, type TransactionSegment } from '../src/lib/segments';
 import {
-  applyOutlayRule, applyPayslipRefunds, clearOutlayRefund, markOutlaysRefunded as markRefunded, outlayBackApplySince, outlayRuleTargets,
+  applyOutlayRule, applyPayslipRefunds, claimHandRefunds, clearOutlayRefund, hasClaim, linkableAmount, payslipPayDate, isOpenOutlay, markOutlaysRefunded as markRefunded, outlayRemainder, settleOutlays, suggestedPartialRefund, undoLatestRefund, outlayBackApplySince, outlayRuleTargets,
   type PayslipRefundResult,
 } from '../src/lib/outlays';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
+import { loanYear } from '../src/lib/loanYear';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
+import { sanitizeRateHistory, withDebtRateChange, withRateChange, type PastRate } from '../src/lib/rateHistory';
+import type { LoanType } from '../src/lib/calculations';
 import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, snapshotCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
 import { parseAccountNumber } from '../src/lib/transfers';
 import {
+  followedAmount, followersAfterLoanChange,
   recordDepartedPaydowns,
   paydownStampOnSave,
   computeAutomationPostings,
@@ -118,16 +128,25 @@ import {
   quickReplacesHandEdits,
   ensureDeliverySelf,
   applyLevers,
+  onCommission,
+  calcCompany,
+  NEUTRAL_LEVERS,
   DEFAULT_RESALE_MARKUP_PCT,
   type CompanyModel,
   type CompanyContext,
   type CompanyGroup,
   type CompanyGroupKind,
+  type CompanyPayType,
+  type CommissionCovers,
   type CompanyCostLine,
   type CostLinePer,
   type CompanyLevers,
   type CompanyOwner,
 } from '../src/lib/companyCost';
+import type { StoredCashFields } from '../src/lib/companyCashFields';
+import { DEFAULT_HIRE, type CompanyHire } from '../src/lib/companyHire';
+import type { CompanyClientLoss } from '../src/lib/companyClientLoss';
+import { chooseScenario, type CompanyScenarioKey } from '../src/lib/companyScenarios';
 import {
   markQuickEdited,
   clearAccountsFit,
@@ -143,15 +162,18 @@ import { fitModelToAccounts, type CalibrateFailure } from '../src/lib/companyCal
 import { translations } from '../src/i18n/translations';
 import { isValidYearMonth, isValidYearMonthDay } from '../src/lib/validators';
 import { pensionAfterJobRemoved, pensionBeforePayChange, changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
-import { otpAnnualContribution, otpCountedPay, otpPensionableIncome, otpSchemeFor, type OtpBaseScheme } from '../src/lib/pension';
+import { otpAnnualContribution, otpPayBasis, otpSchemeFor, otpYearBase, type OtpBaseScheme } from '../src/lib/pension';
 import { ipsMaxDeduction, taxYearNow } from '../src/lib/norwegianTax';
-import { activeJobBreakdown, splitJobRows } from '../src/lib/salary';
+import { givesHolidayPay, splitJobRows } from '../src/lib/salary';
 import {
   DEFAULT_PENSION, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, loadedState,
+  DEFAULT_TAX_RATES,
 } from '../src/lib/appDefaults';
+import { untouchPaths } from '../src/lib/provenance';
+import { readForeignPensions, type ForeignPension } from '../src/lib/foreignPension';
 import { DEFAULT_CAPACITY_OVERRIDES, type CapacityOverrides } from '../src/lib/capacityOverrides';
 import {
-  nearestSnapshot, snapshotBalances, assumptionsToSave, buildManualSnapshot, type SnapshotBalances,
+  borrowedSnapshotBase, nearestSnapshot, snapshotBalances, assumptionsToSave, buildManualSnapshot, type SnapshotBalances,
 } from '../src/lib/snapshots';
 import { netWorthFromSnapshot } from '../src/lib/netWorth';
 import { parseTableNumber, sanitizeTaxCard, type TaxCard, type PayPeriod } from '../src/lib/forskuddstrekk';
@@ -287,6 +309,8 @@ export interface ExpenseLinkFields {
   debtId?: string;
   mortgagePaymentScope?: MortgagePaymentScope;
   automationPaused?: boolean;
+  /** The amount follows the serial loan the expense pays; false = a fixed amount. */
+  followsLoan?: boolean;
   /** Envelope rollover ("Overfør ubrukt"); false clears it. */
   rollover?: boolean;
 }
@@ -326,8 +350,11 @@ function applyExpenseLink(
     delete next.rollover;
   }
   const linkGiven = args.destinationKind !== undefined || args.debtId !== undefined
-    || args.mortgagePaymentScope !== undefined || args.automationPaused !== undefined;
-  if (!linkGiven) return;
+    || args.mortgagePaymentScope !== undefined || args.automationPaused !== undefined || args.followsLoan !== undefined;
+  if (!linkGiven) {
+    if (prev?.followsLoan && next.amount !== prev.amount) throw new Error('the amount follows the serial loan: set followsLoan to false to give a fixed amount');
+    return;
+  }
 
   let kind = prev?.destinationKind;
   let debtId = prev?.debtId;
@@ -370,6 +397,35 @@ function applyExpenseLink(
   setOpt(next, 'uncoveredMonths', stamp.uncoveredMonths);
   setOpt(next, 'moved', stamp.moved);
   setOpt(next, 'movedCharged', stamp.movedCharged);
+  applyFollowsLoan(blob, prev, next, args, monthKey);
+}
+
+/** The dialog's "Følger serielånet": the amount is the loan's payment, worked out here and at
+ *  each posting. It stays while the expense stays on the loan, and only one expense per loan has it. */
+function applyFollowsLoan(blob: ExportPayload, prev: FixedExpense | undefined, next: FixedExpense, args: ExpenseLinkFields, monthKey: string): void {
+  const sameLoan = prev?.destinationKind === next.destinationKind && prev?.debtId === next.debtId;
+  const wanted = args.followsLoan ?? (sameLoan && prev?.followsLoan === true);
+  const amount = wanted
+    ? followedAmount(next, currentMortgage(blob.housingMode, blob.assets, blob.homeowner, blob.transition, monthKey), blob.debts ?? [], ownershipShares(blob.assets, monthKey).debt) : undefined;
+  if (args.followsLoan) {
+    if (amount === undefined) throw new Error('followsLoan needs a destinationKind whose loan has loanType "serial"');
+    if ((blob.fixedExpenses ?? []).some((e) => e.id !== next.id && e.followsLoan
+      && e.destinationKind === next.destinationKind && e.debtId === next.debtId)) throw new Error('another fixed expense already follows this loan');
+  }
+  const follows = amount !== undefined;
+  // Already following: the amount is this month's, as posted.
+  const kept = follows && sameLoan && prev?.followsLoan && prev.mortgagePaymentScope === next.mortgagePaymentScope;
+  if (follows && prev && next.amount !== prev.amount) throw new Error('the amount follows the serial loan: set followsLoan to false to give a fixed amount');
+  if (follows && !kept) next.amount = amount;
+  setOpt(next, 'followsLoan', follows || undefined);
+}
+
+/** Store the expenses a changed loan gave new amounts or a stopped `followsLoan`. */
+export function setFollowers(blob: ExportPayload, next: FixedExpense[]): FieldChange[] {
+  const before = blob.fixedExpenses ?? [];
+  if (next === before || !blob.fixedExpenses) return [];
+  blob.fixedExpenses = next;
+  return next.flatMap((e, i) => (e === before[i] ? [] : rowChanges('fixedExpenses', e.id, before[i], e)));
 }
 
 /** The other expenses of a shared category envelope whose rollover switch followed `id`. */
@@ -389,14 +445,15 @@ function requirePositiveAmount(amount: number): number {
 
 export function addFixedExpense(
   blob: ExportPayload,
-  args: { id: string; name: string; amount: number; type?: ExpenseType; category?: CategoryKey } & ExpenseLinkFields,
+  args: { id: string; name: string; amount?: number; type?: ExpenseType; category?: CategoryKey } & ExpenseLinkFields,
   monthKey = osloMonthKey(),
 ): FieldChange[] {
-  requirePositiveAmount(args.amount);
+  if (args.followsLoan && args.amount !== undefined) throw new Error('leave out amount with followsLoan: it is worked out from the loan');
+  if (!args.followsLoan && args.amount === undefined) throw new Error('amount is required');
   const expense: FixedExpense = {
     id: args.id,
     name: args.name,
-    amount: args.amount,
+    amount: args.followsLoan ? 0 : requirePositiveAmount(args.amount!),
     ...(args.type ? { type: args.type } : {}),
     ...(args.category ? { category: args.category } : {}),
   };
@@ -459,7 +516,8 @@ export function setAiContext(blob: ExportPayload, args: { text: string }): Field
 
 /**
  * Update the user profile. Only provided fields change; a null risk profile or
- * income stability clears it (back to medium / stable). A birth date also writes
+ * income stability clears it (back to medium / stable), and null in a spouse
+ * field clears that one (src/lib/spouse.ts). A birth date also writes
  * its year through to `pension.birthYear`, as the app's updateProfile does (the
  * profile is the single source for it), so pension and BSU math see the age.
  * That second key is a documented exception to the one-key contract.
@@ -471,6 +529,9 @@ export function setProfile(
     birthDate?: string;
     riskProfile?: RiskProfile | null;
     incomeStability?: IncomeStability | null;
+    civilStatus?: CivilStatus;
+    spouseNetWealth?: number | null;
+    interestSharePct?: number | null;
   },
 ): FieldChange[] {
   const before = blob.profile ?? {};
@@ -487,6 +548,18 @@ export function setProfile(
     changes.push(diff('profile.incomeStability', before.incomeStability, fields.incomeStability ?? undefined));
     if (fields.incomeStability === null) delete after.incomeStability; else after.incomeStability = fields.incomeStability;
   }
+  if (fields.civilStatus !== undefined) {
+    changes.push(diff('profile.civilStatus', before.civilStatus, fields.civilStatus));
+    after.civilStatus = fields.civilStatus;
+  }
+  for (const key of ['spouseNetWealth', 'interestSharePct'] as const) {
+    const v = fields[key];
+    if (v === undefined) continue;
+    // The page has these fields only for a married user, so a value for a single one would do nothing.
+    if (v !== null && after.civilStatus !== 'married') throw new Error(`${key} only counts for a married user: set civilStatus "married" too`);
+    changes.push(diff(`profile.${key}`, before[key], v ?? undefined));
+    if (v === null) delete after[key]; else after[key] = v;
+  }
   if (changes.length === 0) throw new Error('no profile fields provided');
   blob.profile = after;
   const year = fields.birthDate !== undefined ? birthYearFrom(fields.birthDate) : 0;
@@ -494,6 +567,17 @@ export function setProfile(
     changes.push(diff('pension.birthYear', blob.pension.birthYear, year));
     blob.pension = { ...blob.pension, birthYear: year };
   }
+  return changes;
+}
+
+/**
+ * Take the paths out of the set the user has set or confirmed, as the pages'
+ * "restore defaults" buttons do: a restored value is a default again.
+ */
+function untouch(blob: ExportPayload, paths: readonly string[]): FieldChange[] {
+  const before = blob.touched ?? {};
+  const changes = paths.filter((p) => p in before).map((p) => diff(`touched.${p}`, before[p], null));
+  if (changes.length > 0) blob.touched = untouchPaths(before, paths);
   return changes;
 }
 
@@ -530,6 +614,7 @@ export function updateAssumptions(
     changes.push(diff(key, blob[key], v));
     (blob[key] as unknown) = v;
   }
+  if (fields.restoreDefaults) changes.push(...untouch(blob, ASSUMPTION_KEYS));
   return changes;
 }
 
@@ -549,6 +634,8 @@ export const CURRENCY_CODE_MAX = 5;
 export interface SettingsFields {
   region?: Region;
   customTaxRatePct?: number;
+  /** The flat tax card's "restore defaults" button. */
+  restoreCustomTaxRateDefault?: boolean;
   automationEnabled?: boolean;
   lang?: Language;
   displayCurrency?: DisplayCurrency;
@@ -573,8 +660,10 @@ export function updateSettings(blob: ExportPayload, args: SettingsFields): Field
     if (!REGIONS.includes(args.region)) throw new Error(`region must be one of ${REGIONS.join(', ')}`);
     next.region = args.region;
   }
-  if (args.customTaxRatePct !== undefined) {
-    const v = args.customTaxRatePct;
+  if (args.restoreCustomTaxRateDefault && args.customTaxRatePct !== undefined) throw new Error('restoreCustomTaxRateDefault sets customTaxRatePct to the default; do not also give it');
+  const customTaxRatePct = args.restoreCustomTaxRateDefault ? DEFAULT_TAX_RATES.customTaxRatePct : args.customTaxRatePct;
+  if (customTaxRatePct !== undefined) {
+    const v = customTaxRatePct;
     const [min, max] = CUSTOM_TAX_RATE_RANGE;
     if (!Number.isInteger(v) || v < min || v > max) throw new Error(`customTaxRatePct must be a whole number ${min}-${max}`);
     if ((next.region ?? blob.region ?? 'no') !== 'generic') throw new Error('customTaxRatePct is only used in region "generic"; set region "generic" (in the same call) first');
@@ -612,6 +701,7 @@ export function updateSettings(blob: ExportPayload, args: SettingsFields): Field
     changes.push(diff(k, blob[k] ?? null, v));
     (blob[k] as unknown) = v;
   }
+  if (args.restoreCustomTaxRateDefault) changes.push(...untouch(blob, ['customTaxRatePct']));
   return changes;
 }
 
@@ -723,6 +813,12 @@ export function updateEmployerCost(blob: ExportPayload, args: EmployerCostFields
   };
   if (slice('employerCostConfig', curCost, cost)) blob.employerCostConfig = cost;
   if (slice('billingConfig', curBilling, billing)) blob.billingConfig = billing;
+  if (restoreDefaults) {
+    changes.push(...untouch(blob, [
+      ...Object.keys(DEFAULT_EMPLOYER_COST_CONFIG).map((k) => `employerCostConfig.${k}`),
+      ...Object.keys(DEFAULT_BILLING_CONFIG).map((k) => `billingConfig.${k}`),
+    ]));
+  }
   if (override !== curOverride) {
     changes.push(diff('employerSalaryOverride', curOverride, override));
     blob.employerSalaryOverride = override;
@@ -853,15 +949,23 @@ function checkSegment(kind: TransactionKind, segment: TransactionSegment | undef
   if (kind === 'income' && segment === 'oneOff') throw new Error('segment "oneOff" is only for expenses, not income');
 }
 
+/** An account number in the form rows are compared on; throws when it is not a valid one. */
+function checkedAccountNumber(field: string, raw: string): string {
+  const n = parseAccountNumber(raw);
+  if (n === null) throw new Error(`${field} must be a valid Norwegian account number (11 digits, MOD11) or IBAN (mod-97)`);
+  return n;
+}
+
 export function addTransaction(
   blob: ExportPayload,
   args: {
     id: string; date: string; description: string; amount: number; category?: CategoryKey; kind?: TransactionKind;
-    segment?: TransactionSegment;
+    segment?: TransactionSegment; counterpartyAccountNumber?: string;
   },
 ): FieldChange[] {
   const kind = args.kind ?? 'expense';
   checkSegment(kind, args.segment);
+  const counterparty = args.counterpartyAccountNumber === undefined ? undefined : checkedAccountNumber('counterpartyAccountNumber', args.counterpartyAccountNumber);
   // Same shape the Budget page's add-transaction modal writes.
   const tx: DailyTransaction = {
     id: args.id,
@@ -871,6 +975,7 @@ export function addTransaction(
     ...(args.category ? { category: args.category, categorySource: 'manual' as const } : {}),
     kind,
     ...(args.segment ? { segment: args.segment } : {}),
+    ...(counterparty ? { counterpartyAccountNumber: counterparty } : {}),
   };
   blob.dailyTransactions = [...(blob.dailyTransactions ?? []), tx];
   return [diff(`dailyTransactions[${tx.id}]`, null, tx)];
@@ -888,14 +993,14 @@ export function updateTransaction(
   blob: ExportPayload,
   args: {
     id: string; date?: string; description?: string; amount?: number; category?: CategoryKey | null;
-    kind?: TransactionKind; segment?: TransactionSegment | null;
+    kind?: TransactionKind; segment?: TransactionSegment | null; counterpartyAccountNumber?: string | null;
   },
 ): FieldChange[] {
   const { id } = args;
   const list = [...(blob.dailyTransactions ?? [])];
   const idx = list.findIndex((t) => t.id === id);
   if (idx === -1) throw new Error(`no transaction with id "${id}"`);
-  const given = (['date', 'description', 'amount', 'category', 'kind', 'segment'] as const).some((k) => args[k] !== undefined);
+  const given = (['date', 'description', 'amount', 'category', 'kind', 'segment', 'counterpartyAccountNumber'] as const).some((k) => args[k] !== undefined);
   if (!given) throw new Error('no transaction fields provided');
   const before = list[idx];
   const after: DailyTransaction = { ...before };
@@ -903,6 +1008,10 @@ export function updateTransaction(
   if (args.description !== undefined) after.description = args.description;
   if (args.amount !== undefined) after.amount = args.amount;
   if (args.kind !== undefined) after.kind = args.kind;
+  if (args.counterpartyAccountNumber !== undefined) {
+    if (id.startsWith(BANK_ID_PREFIX) || before.account) throw new Error('counterpartyAccountNumber is only for a manual transaction: on a bank row it comes from the bank');
+    setOpt(after, 'counterpartyAccountNumber', args.counterpartyAccountNumber === null ? undefined : checkedAccountNumber('counterpartyAccountNumber', args.counterpartyAccountNumber));
+  }
   if (args.category !== undefined) {
     setOpt(after, 'category', args.category ?? undefined);
     setOpt(after, 'categorySource', args.category ? 'manual' : undefined);
@@ -929,26 +1038,55 @@ export function updateTransaction(
 /**
  * Mark outlays as refunded in `month` (the month the refund counts in), or with
  * `clear` make them open again. Every id must be an outlay of money out; marking
- * one already refunded moves it to the new month. Same helpers as the Budget
- * page's «Utlegg» box (src/lib/outlays.ts).
+ * one with nothing open moves its latest refund to the new month (a settled one
+ * gets the rest refunded). `amount` refunds a part of one outlay. `settle` says
+ * the employer pays no more: after the refund when `amount` is given, else at
+ * once; what is still open becomes ordinary spending. A refund with the same
+ * `ref` and month as one on the row replaces it, and one without `ref` that
+ * equals a line of the month's payslip gets that line's number, so neither
+ * counts twice. Same helpers as the Budget page's «Utlegg» box (src/lib/outlays.ts).
  */
 export function markOutlaysRefunded(
   blob: ExportPayload,
-  args: { ids: string[]; month: string; clear?: boolean },
+  args: { ids: string[]; month: string; amount?: number; ref?: string; settle?: boolean; clear?: boolean; nowKey?: string },
 ): FieldChange[] {
   if (!args.ids.length) throw new Error('ids must not be empty');
+  if (args.clear && (args.amount !== undefined || args.ref !== undefined || args.settle)) throw new Error('clear takes no amount, ref or settle');
+  const ids = [...new Set(args.ids)];
+  const nowKey = args.nowKey ?? osloMonthKey();
+  if (args.amount !== undefined && !(args.amount >= 0.01)) throw new Error('amount must be at least 0.01');
+  if (args.amount !== undefined && ids.length > 1) throw new Error('amount is for one outlay: give one id');
+  const settleOnly = args.settle === true && args.amount === undefined;
+  if (settleOnly && args.ref !== undefined) throw new Error('ref belongs to a refund: give amount too');
   const before = blob.dailyTransactions ?? [];
   const byId = new Map(before.map((t) => [t.id, t]));
-  for (const id of args.ids) {
+  for (const id of ids) {
     const tx = byId.get(id);
     if (!tx) throw new Error(`no transaction with id "${id}"`);
     if (!isOutlay(tx) || tx.kind === 'income') throw new Error(`transaction "${id}" is not an outlay (segment "outlay" on an expense)`);
   }
-  const cleared = clearOutlayRefund(before, args.ids);
-  const after = args.clear ? cleared : markRefunded(cleared, args.ids, args.month, 'manual');
+  const isOpen = (id: string) => isOpenOutlay(byId.get(id)!);
+  let after: DailyTransaction[];
+  if (args.clear) after = clearOutlayRefund(before, ids);
+  else if (settleOnly) {
+    const closed = ids.find((id) => !isOpen(id));
+    if (closed) throw new Error(`outlay "${closed}" has nothing open to settle`);
+    after = settleOutlays(before, ids, nowKey);
+  } else {
+    // A row with nothing open gives up its latest refund, or the one this call replaces.
+    const holds = (id: string) => args.ref !== undefined && hasClaim(byId.get(id)!, args.month, args.ref, args.amount);
+    const reopened = ids.filter((id) => !isOpen(id) && !holds(id)).reduce(undoLatestRefund, before);
+    if (args.amount !== undefined) {
+      const row = reopened.find((t) => t.id === ids[0])!;
+      const open = args.ref === undefined ? outlayRemainder(row) : linkableAmount(row, args.month, args.ref, args.amount);
+      if (args.amount > open) throw new Error(`amount is more than the ${open} kr open on the outlay`);
+    }
+    after = markRefunded(reopened, ids, args.month, 'manual', args.ref, args.amount);
+    after = claimHandRefunds(after, blob.payslips?.[args.month]?.reimbursements ?? [], args.month).txs;
+    if (args.settle) after = settleOutlays(after, ids, nowKey);
+  }
   blob.dailyTransactions = after;
-  const afterById = new Map(after.map((t) => [t.id, t]));
-  return args.ids.flatMap((id) => rowChanges('dailyTransactions', id, byId.get(id)!, afterById.get(id)!));
+  return after.flatMap((tx, i) => (tx === before[i] ? [] : rowChanges('dailyTransactions', tx.id, before[i], tx)));
 }
 
 /**
@@ -1109,9 +1247,7 @@ function buildSaving(
   setOpt(row, 'lastPostedMonth', keepStamp ? prev?.lastPostedMonth : month.monthKey);
   setOpt(row, 'postedAmount', keepStamp ? prev?.postedAmount : undefined);
   if (args.accountNumber !== undefined) {
-    const accountNumber = args.accountNumber ? parseAccountNumber(args.accountNumber) : undefined;
-    if (accountNumber === null) throw new Error('accountNumber must be a valid Norwegian account number (11 digits, MOD11) or IBAN (mod-97)');
-    setOpt(row, 'accountNumber', accountNumber);
+    setOpt(row, 'accountNumber', args.accountNumber ? checkedAccountNumber('accountNumber', args.accountNumber) : undefined);
   } else if (!sameDest) {
     // The number belongs to the destination, as in the dialog: a new one starts blank.
     setOpt(row, 'accountNumber', undefined);
@@ -1250,7 +1386,7 @@ export function setSavingsMonthOverride(
       } else if (p.targetKind === 'bufferAccount') {
         assets.bufferAccount = p.newBalance;
       } else if (p.targetKind === 'portfolio') {
-        assets = { ...assets, portfolio: p.newBalance, ...markGainReview(assets, nowKey, p.newBalance - assets.portfolio) };
+        assets = { ...assets, portfolio: p.newBalance, ...markGainReview(assets, nowKey, p.newBalance - assets.portfolio), ...depositsAfterTransfer(assets, p.newBalance, sanitizeHoldings(blob.holdings)) };
       } else if (p.targetKind === 'bsu') {
         const deposited = bsuDepositedAfterPosting(assets.bsuTotalDeposited, assets.bsu, p.newBalance);
         assets = { ...assets, bsu: p.newBalance, ...(deposited !== undefined ? { bsuTotalDeposited: deposited } : {}) };
@@ -1451,13 +1587,21 @@ export type AssetKey = (typeof ASSET_KEYS)[number];
 /**
  * Update numeric asset fields as the app's own updateAsset does: houseValue is
  * mirrored into the `transition` slice, and houseDebt (the one stored mortgage
- * balance) stamps the month on the `homeowner` slice.
+ * balance) stamps the month on the `homeowner` slice. restoreTaxRateDefaults is
+ * the card's button (FinanceContext.restoreAssetTaxDefaults).
  */
 export function updateAsset(
   blob: ExportPayload,
-  fields: Partial<Record<AssetKey, number>>,
+  { restoreTaxRateDefaults, ...given }: Partial<Record<AssetKey, number>> & { restoreTaxRateDefaults?: boolean },
   monthKey = osloMonthKey(),
 ): FieldChange[] {
+  let fields = given;
+  if (restoreTaxRateDefaults) {
+    const both = (['taxRate', 'cryptoTaxRate'] as const).filter((k) => given[k] !== undefined);
+    if (both.length > 0) throw new Error(`restoreTaxRateDefaults sets both tax rates to the default; do not also give ${both.join(', ')}`);
+    const { stockTaxRate, cryptoTaxRate } = DEFAULT_TAX_RATES;
+    fields = { ...given, ...(blob.assets.taxRate !== stockTaxRate ? { taxRate: stockTaxRate } : {}), ...(blob.assets.cryptoTaxRate !== cryptoTaxRate ? { cryptoTaxRate } : {}) };
+  }
   const after = { ...blob.assets };
   const changes: FieldChange[] = [];
   for (const key of ASSET_KEYS) {
@@ -1466,7 +1610,8 @@ export function updateAsset(
     changes.push(diff(`assets.${key}`, blob.assets[key], v));
     after[key] = v;
   }
-  if (changes.length === 0) throw new Error('no asset fields provided');
+  if (restoreTaxRateDefaults) changes.push(...untouch(blob, ['assets.taxRate', 'assets.cryptoTaxRate']));
+  else if (changes.length === 0) throw new Error('no asset fields provided');
   blob.assets = after;
   const { houseDebt, houseValue } = fields;
   if (houseDebt !== undefined && blob.homeowner) {
@@ -1478,6 +1623,36 @@ export function updateAsset(
     blob.transition = { ...blob.transition, currentHouseValue: houseValue };
   }
   return changes;
+}
+
+/**
+ * The portfolio's account type and deposits left, typed in by the user
+ * (FinanceContext.setPortfolioAccount). An absent field stays; null clears it,
+ * and clearing the type clears the deposits too, as the app's dialog does. Given
+ * deposits are dated `today`, so a later import can tell that it is newer.
+ * The report is the account as the app reads it after the write, where a
+ * holdings import wins over these fields.
+ */
+export function setPortfolioAccount(
+  blob: ExportPayload, args: { type?: PortfolioAccountType | null; deposits?: number | null }, today: string,
+): { changes: FieldChange[]; report: { portfolioAccount: ReturnType<typeof portfolioAccount> } } {
+  if (args.type === undefined && args.deposits === undefined) throw new Error('give type or deposits');
+  const { portfolioAccountType: oldType, portfolioDeposits: oldDeposits, portfolioDepositsAsOf: oldAsOf, ...rest } = blob.assets;
+  const holdings = sanitizeHoldings(blob.holdings);
+  // An import that knows the aksjesparekonto needs no type: only its deposits can be missing.
+  const read = portfolioAccount(blob.assets, holdings);
+  const importedAsk = read.typeSource === 'import' && read.type !== 'ordinary';
+  const type = (args.type === undefined ? oldType : args.type) ?? undefined;
+  if (args.deposits != null && type !== 'aksjesparekonto' && !(importedAsk && type === undefined)) {
+    throw new Error('deposits are only for an aksjesparekonto: give type "aksjesparekonto" with them');
+  }
+  const fields = portfolioAccountFields(type, (args.deposits === undefined && args.type !== null ? oldDeposits : args.deposits) ?? undefined, args.deposits == null ? oldAsOf : today);
+  const changes: FieldChange[] = [];
+  if (oldType !== fields.portfolioAccountType) changes.push(diff('assets.portfolioAccountType', oldType ?? null, fields.portfolioAccountType ?? null));
+  if (oldDeposits !== fields.portfolioDeposits) changes.push(diff('assets.portfolioDeposits', oldDeposits ?? null, fields.portfolioDeposits ?? null));
+  if (oldAsOf !== fields.portfolioDepositsAsOf) changes.push(diff('assets.portfolioDepositsAsOf', oldAsOf ?? null, fields.portfolioDepositsAsOf ?? null));
+  if (changes.length > 0) blob.assets = { ...rest, ...fields };
+  return { changes, report: { portfolioAccount: portfolioAccount(blob.assets, holdings) } };
 }
 
 /**
@@ -1538,7 +1713,21 @@ type DebtFields = Partial<Omit<Debt, 'id' | 'interestFreeUntil' | CardField>> & 
 } & {
   /** 'YYYY-MM', or null to end the interest-free period. */
   interestFreeUntil?: string | null;
+  /** With `rate`: the month it applies from; the rate before it becomes a past rate. */
+  rateFrom?: string;
 };
+
+/** The rate fields of a loan write: a new rate's month, or the whole list of past rates. */
+function checkRateArgs(a: { rate?: number; from?: string; history?: PastRate[] }, rateName: string, fromName: string, monthKey: string): void {
+  if (a.from !== undefined) {
+    if (a.rate === undefined) throw new Error(`${fromName} needs ${rateName}`);
+    if (a.history !== undefined) throw new Error(`give ${fromName} or rateHistory, not both`);
+    if (!isValidYearMonth(a.from) || a.from > monthKey) throw new Error(`${fromName} must be 'YYYY-MM', this month or earlier`);
+  }
+  if (a.history?.some((r) => !(r.ratePct >= 0) || !isValidYearMonth(r.until) || r.until >= monthKey)) {
+    throw new Error("rateHistory rows need ratePct 0 or more and until 'YYYY-MM' before this month");
+  }
+}
 
 /**
  * Create (create=true, caller supplies a fresh id) or update a debt. On create,
@@ -1572,16 +1761,20 @@ export function upsertDebt(blob: ExportPayload, args: { id: string; create: bool
 }
 
 function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolean } & Omit<DebtFields, CardField>): FieldChange[] {
-  const { id, create, interestFreeUntil, rateUnknown, ...rest } = args;
+  const { id, create, interestFreeUntil, rateUnknown, rateFrom, ...rest } = args;
   const debts = blob.debts ?? [];
+  const monthKey = osloMonthKey();
+  checkRateArgs({ rate: rest.rate, from: rateFrom, history: rest.rateHistory }, 'rate', 'rateFrom', monthKey);
   if (!create) {
     const current = debts.find((d) => d.id === id);
     if (!current) throw new Error(`no debt with id "${id}"`);
     if (rest.balance !== undefined && isLinkedCard(current)) {
       throw new Error('the balance of a card linked to a bank account is worked out from its rows: set bankAccount to null first');
     }
+    if (rateFrom && (current.rateUnknown || current.revolving)) throw new Error('rateFrom needs a debt with a known rate');
+    const history = rateFrom ? withDebtRateChange(current, rest.rate!, rateFrom).rateHistory ?? [] : rest.rateHistory && sanitizeRateHistory(rest.rateHistory);
     const fields: Partial<Debt> = {
-      ...rest, ...(interestFreeUntil ? { interestFreeUntil } : {}), ...(rateUnknown ? { rateUnknown: true } : {}),
+      ...rest, ...(history ? { rateHistory: history } : {}), ...(interestFreeUntil ? { interestFreeUntil } : {}), ...(rateUnknown ? { rateUnknown: true } : {}),
     };
     // The mark is stored only as true (absent = known, as the debt form stores
     // it). It goes when the caller says the rate is known, or saves a rate
@@ -1589,6 +1782,11 @@ function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolea
     const clearUnknown = current.rateUnknown === true
       && (rateUnknown === false || (rateUnknown === undefined && rest.rate !== undefined));
     const clearFree = interestFreeUntil === null && current.interestFreeUntil !== undefined;
+    // A serial debt's payment follows a new balance or rate, unless it is given too.
+    const kept = keepSerialPrincipal(current, {
+      ...current, balance: fields.balance ?? current.balance, rate: fields.rate ?? current.rate, loanType: fields.loanType ?? current.loanType,
+    }, monthKey);
+    if (fields.minPayment === undefined && kept.minPayment !== current.minPayment) fields.minPayment = kept.minPayment;
     const patched = Object.values(fields).some((v) => v !== undefined)
       ? patchById(debts, id, fields, 'debts', 'debt')
       : { list: [...debts], changes: [] as FieldChange[] };
@@ -1614,9 +1812,13 @@ function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolea
       list[i] = ended;
     }
     blob.debts = list;
+    // An expense that followed the serial debt stops when it becomes another kind.
+    changes.push(...setFollowers(blob, followersAfterLoanChange(blob.fixedExpenses ?? [],
+      currentMortgage(blob.housingMode, blob.assets, blob.homeowner, blob.transition, monthKey), list, { share: 1, fee: 0 }, id)));
     return changes;
   }
   const { name, type, balance, revolving, rate, minPayment } = rest;
+  if (rateFrom) throw new Error('rateFrom is for a rate change on an existing debt: give rateHistory instead');
   if (!name || !type || balance === undefined) throw new Error('name, type and balance are required to create a debt');
   if (!revolving && ((rate === undefined && !rateUnknown) || minPayment === undefined)) {
     throw new Error('rate (or rateUnknown: true) and minPayment are required unless the debt is revolving');
@@ -1629,6 +1831,8 @@ function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolea
     ...(rest.creditLimit !== undefined ? { creditLimit: rest.creditLimit } : {}),
     ...(interestFreeUntil && !revolving ? { interestFreeUntil } : {}),
     ...(rateUnknown && !revolving ? { rateUnknown: true } : {}),
+    ...(rest.loanType && !revolving ? { loanType: rest.loanType } : {}),
+    ...(rest.rateHistory?.length && !revolving ? { rateHistory: sanitizeRateHistory(rest.rateHistory) } : {}),
   };
   blob.debts = [...debts, debt];
   return [diff(`debts[${id}]`, null, debt)];
@@ -1649,11 +1853,11 @@ export type LoanNumberKey = (typeof LOAN_NUMBER_KEYS)[number];
 
 export function updateLoan(
   blob: ExportPayload,
-  fields: Partial<Record<LoanNumberKey, number>> & { gyldigTil?: string },
+  fields: Partial<Record<LoanNumberKey, number>> & { gyldigTil?: string; loanType?: LoanType },
 ): FieldChange[] {
   const after = { ...blob.loan };
   const changes: FieldChange[] = [];
-  for (const key of [...LOAN_NUMBER_KEYS, 'gyldigTil'] as const) {
+  for (const key of [...LOAN_NUMBER_KEYS, 'gyldigTil', 'loanType'] as const) {
     const v = fields[key];
     if (v === undefined) continue;
     changes.push(diff(`loan.${key}`, blob.loan[key], v));
@@ -1676,6 +1880,13 @@ export interface CurrentMortgageFields {
   accountLabel?: string;
   /** The month the balance is as of ('YYYY-MM'). */
   balanceAsOf?: string;
+  loanType?: LoanType;
+  /** With `rente`: the month it applies from; the rate before it becomes a past rate. */
+  renteFrom?: string;
+  /** The whole list of past rates; replaces the stored one. */
+  rateHistory?: PastRate[];
+  /** Deductible interest this year on the loan before a completed move or a refinancing; null clears it. */
+  priorLoanInterest?: number | null;
 }
 
 /**
@@ -1683,7 +1894,8 @@ export interface CurrentMortgageFields {
  * years + months and stamps the month it was entered, so it counts down; the
  * balance is written to assets.houseDebt and stamps its month, as the app's
  * updateAsset does. A balanceAsOf in the same call is applied after that stamp,
- * as when the page's two rows are edited one after the other.
+ * as when the page's two rows are edited one after the other. `renteFrom` keeps
+ * the old rate for the months before it, as the page's rate editor does.
  */
 export function updateCurrentMortgage(
   blob: ExportPayload,
@@ -1700,21 +1912,39 @@ export function updateCurrentMortgage(
   }
   // A rate written after a notified rate took effect replaces it: consume the
   // notice so it can't override the new rate when read (notifiedRate.ts).
-  const before = args.rente !== undefined ? withNotifiedRate(blob.homeowner, monthKey) : blob.homeowner;
+  checkRateArgs({ rate: args.rente, from: args.renteFrom, history: args.rateHistory }, 'rente', 'renteFrom', monthKey);
+  const before = args.rente !== undefined || args.rateHistory !== undefined ? withNotifiedRate(blob.homeowner, monthKey) : blob.homeowner;
   const after = { ...before };
   const changes: FieldChange[] = [];
   if (before !== blob.homeowner) {
     changes.push(diff('homeowner.notifiedRate', blob.homeowner.notifiedRate, undefined));
     changes.push(diff('homeowner.notifiedRateFrom', blob.homeowner.notifiedRateFrom, undefined));
+    if (args.rente === undefined) changes.push(diff('homeowner.rente', blob.homeowner.rente, before.rente));
   }
   if (args.startDate !== undefined && !isValidYearMonth(args.startDate)) throw new Error("startDate must be 'YYYY-MM'");
   if (args.balanceAsOf !== undefined && !isValidYearMonth(args.balanceAsOf)) throw new Error("balanceAsOf must be 'YYYY-MM'");
+  const rateHistory = args.renteFrom !== undefined
+    ? withRateChange(before, args.rente!, args.renteFrom).rateHistory ?? []
+    : args.rateHistory !== undefined ? sanitizeRateHistory(args.rateHistory) : before.rateHistory;
+  if (JSON.stringify(rateHistory ?? []) !== JSON.stringify(blob.homeowner.rateHistory ?? []) || args.rateHistory !== undefined) {
+    changes.push(diff('homeowner.rateHistory', blob.homeowner.rateHistory ?? [], rateHistory ?? []));
+    after.rateHistory = rateHistory;
+  }
   const fields = { ...args, ...(args.accountLabel !== undefined ? { accountLabel: args.accountLabel.trim() } : {}) };
-  for (const key of ['rente', 'termingebyr', 'startDate', 'originalLoanAmount', 'accountLabel'] as const) {
+  for (const key of ['rente', 'termingebyr', 'startDate', 'originalLoanAmount', 'accountLabel', 'loanType'] as const) {
     const v = fields[key];
     if (v === undefined) continue;
     changes.push(diff(`homeowner.${key}`, before[key], v));
     (after[key] as unknown) = v;
+  }
+  if (args.priorLoanInterest !== undefined) {
+    const year = monthKey.slice(0, 4);
+    if (args.priorLoanInterest !== null && !loanYear(after, blob.residences, monthKey).asksPrior) {
+      throw new Error('priorLoanInterest is for the year the loan is new (a completed move or a refinancing): give startDate this year with it');
+    }
+    const next = args.priorLoanInterest === null ? undefined : { year: Number(year), amount: args.priorLoanInterest };
+    changes.push(diff('homeowner.priorLoanInterest', before.priorLoanInterest ?? null, next ?? null));
+    after.priorLoanInterest = next;
   }
   if (termYears !== undefined) {
     const years = yearsFromParts(termYears, termMonths!);
@@ -1733,6 +1963,12 @@ export function updateCurrentMortgage(
     changes.push(diff('assets.houseDebt', blob.assets.houseDebt, balance));
     blob.assets = { ...blob.assets, houseDebt: balance };
   }
+  // An expense that followed the serial loan stops when it becomes an annuity.
+  if (args.loanType !== undefined) {
+    changes.push(...setFollowers(blob, followersAfterLoanChange(blob.fixedExpenses ?? [],
+      currentMortgage(blob.housingMode, blob.assets, blob.homeowner, blob.transition, monthKey), blob.debts ?? [],
+      { share: ownershipShares(blob.assets, monthKey).debt, fee: after.termingebyr })));
+  }
   return changes;
 }
 
@@ -1741,6 +1977,7 @@ const CO_OWNER_ERRORS: Record<CoOwnerError, string> = {
   sumOwnership: 'co-owners together own more than 100% of the home in some month',
   sumDebt: 'co-owners together carry more than 100% of the loan in some month',
   dates: "since/until must be 'YYYY-MM' with since <= until",
+  twoSpouses: 'only one co-owner can be the spouse in the same month',
 };
 
 /**
@@ -1906,6 +2143,7 @@ export function historyMonthSummary(snap: BalanceSnapshot) {
     ...Object.fromEntries(HISTORY_NUMBER_KEYS.map((k) => [k, b[k]])) as Record<(typeof HISTORY_NUMBER_KEYS)[number], number>,
     savingsAccounts: b.savingsAccounts.map((s) => ({ id: s.id, name: s.name, balance: s.balance })),
     debts: b.debts.map((d) => ({ id: d.id, name: d.name, balance: d.balance })),
+    ...(snap.debts === undefined ? { debtsRecorded: false } : snap.debtsEstimated ? { debtsEstimated: true } : {}),
     assumptions: snap.assumptions ?? null,
   };
 }
@@ -1940,11 +2178,11 @@ export function setHistoryMonth(
     growthReturnRate: view.growthReturnRate ?? DEFAULT_GROWTH_RATES.growthReturnRate,
     houseGrowthRate: view.houseGrowthRate ?? DEFAULT_GROWTH_RATES.houseGrowthRate,
   };
-  const base: BalanceSnapshot = snapshots[month] ?? nearestSnapshot(snapshots, month) ?? {
+  const base: BalanceSnapshot = snapshots[month] ?? borrowedSnapshotBase(nearestSnapshot(snapshots, month) ?? {
     assets: view.assets!, loan: view.loan!, pension: view.pension!, homeowner: view.homeowner!, transition: view.transition!,
     housingMode: view.housingMode!, debts: view.debts!, fixedExpenses: view.fixedExpenses!, categoryBudgets: view.categoryBudgets!,
     assumptions: live, v: 2, source: 'manual',
-  };
+  });
   const initial = snapshotBalances(base, live);
   const assumptions = definedOnly(args.assumptions);
   for (const [k, v] of Object.entries(assumptions)) {
@@ -1971,8 +2209,13 @@ export function setHistoryMonth(
   const balances = { ...edited, assumptions: assumptionsToSave(base, initial, edited) };
   const coOwners = snapshotCoOwners(view.assets?.coOwners, month);
   // As the app stores it: JSON, so no undefined values.
-  const snap = JSON.parse(JSON.stringify({ ...buildManualSnapshot(base, balances, month, coOwners), source: 'manual', v: 2 })) as BalanceSnapshot;
   const before = blob.balanceSnapshots?.[month];
+  // An empty list says the month had no debt, but never drops recorded debts.
+  if (args.debts?.length === 0 && before?.debts?.length && !before.debtsEstimated) {
+    throw new Error(`debts are recorded for ${month}, so debts: [] is refused: leave debts out to keep them, or give each one with balance 0 to say it was paid off`);
+  }
+  const noDebt = args.debts?.length === 0 ? { debts: [], debtsEstimated: undefined } : {};
+  const snap = JSON.parse(JSON.stringify({ ...buildManualSnapshot(base, balances, month, coOwners), ...noDebt, source: 'manual', v: 2 })) as BalanceSnapshot;
   blob.balanceSnapshots = { ...blob.balanceSnapshots, [month]: snap };
   return [diff(`balanceSnapshots.${month}`, before ? historyMonthSummary(before) : null, historyMonthSummary(snap))];
 }
@@ -2002,6 +2245,11 @@ export function clearHistory(blob: ExportPayload, nowKey = osloMonthKey()): Fiel
   if (nwGone.length > 0) {
     changes.push(diff('netWorthHistory', nwGone, nowKey in nw ? [nowKey] : []));
     blob.netWorthHistory = nowKey in nw ? { [nowKey]: nw[nowKey] } : {};
+  }
+  const answered = Object.keys(blob.netWorthHistoryDeductions ?? {}).sort();
+  if (answered.length > 0) {
+    changes.push(diff('netWorthHistoryDeductions', answered, []));
+    blob.netWorthHistoryDeductions = {};
   }
   const snaps = blob.balanceSnapshots ?? {};
   const snapGone = Object.keys(snaps).filter((m) => m !== nowKey).sort();
@@ -2036,7 +2284,7 @@ export function setMonthlyIncome(
 }
 
 export const SALARY_CHANGE_TYPES: readonly SalaryChangeType[] = ['initial', 'raise', 'promotion', 'job_change', 'adjustment'];
-export const BONUS_TYPES: readonly BonusType[] = ['annual', 'performance', 'signing', 'certification', 'holiday_pay', 'profit_share', 'other'];
+export const BONUS_TYPES: readonly BonusType[] = ['annual', 'performance', 'signing', 'certification', 'holiday_pay', 'profit_share', 'commission', 'other'];
 
 function requireJob(blob: ExportPayload, jobId: string) {
   if (!(blob.jobs ?? []).some((j) => j.id === jobId)) throw new Error(`no job with id "${jobId}"`);
@@ -2057,7 +2305,16 @@ export function addSalary(blob: ExportPayload, args: SalaryEntry): FieldChange[]
   return [diff(`salaries[${salary.id}]`, null, salary)];
 }
 
+/** The holiday-pay choice as the record dialog stores it: left out when it is the type's default. */
+const holidayPayChoice = (type: BonusType, holidayPay: boolean | undefined): { holidayPay?: boolean } =>
+  (holidayPay === undefined || type === 'holiday_pay' || holidayPay === givesHolidayPay({ type }) ? {} : { holidayPay });
+
+const COMMISSION_NEEDS_JOB = 'a commission needs jobId: the job that pays it';
+
+/** Add a bonus or a commission as the record dialog does: a commission needs its job, and counts in the budget unless told not to. */
 export function addBonus(blob: ExportPayload, args: BonusEntry): FieldChange[] {
+  const commission = args.type === 'commission';
+  if (commission && !args.jobId) throw new Error(COMMISSION_NEEDS_JOB);
   if (args.jobId) requireJob(blob, args.jobId);
   requireDay(args.date, 'date');
   const bonus: BonusEntry = {
@@ -2066,7 +2323,8 @@ export function addBonus(blob: ExportPayload, args: BonusEntry): FieldChange[] {
     amount: args.amount,
     type: args.type,
     ...(args.jobId ? { jobId: args.jobId } : {}),
-    ...(args.includeInBudget ? { includeInBudget: true } : {}),
+    ...(args.includeInBudget ?? commission ? { includeInBudget: true } : {}),
+    ...holidayPayChoice(args.type, args.holidayPay),
     ...(args.notes ? { notes: args.notes } : {}),
   };
   blob.bonuses = [...(blob.bonuses ?? []), bonus];
@@ -2116,6 +2374,10 @@ export interface JobFields {
   contractedHoursPerWeek?: number;
   /** Extra gross per year from on-call; null = none. */
   onCallAnnual?: number | null;
+  /** kr per hour the client pays, ex. VAT; null = none. */
+  billingRate?: number | null;
+  /** Commission as percent of what is invoiced; null = none. */
+  commissionPct?: number | null;
 }
 
 function checkJob(job: JobEntry): void {
@@ -2152,6 +2414,8 @@ export function addJob(
     role: (args.role ?? '').trim(),
     contractedHoursPerWeek: args.contractedHoursPerWeek ?? 37.5,
     onCallAnnual: args.onCallAnnual ?? null,
+    ...(args.billingRate != null ? { billingRate: args.billingRate } : {}),
+    ...(args.commissionPct != null ? { commissionPct: args.commissionPct } : {}),
   };
   checkJob(job);
   if (args.initialSalary && !(args.initialSalary.grossAnnual > 0)) throw new Error('initialSalary.grossAnnual must be above 0');
@@ -2187,6 +2451,8 @@ export function updateJob(blob: ExportPayload, args: JobFields & { id: string })
     if (args.endDate !== undefined) j.endDate = args.endDate;
     if (args.contractedHoursPerWeek !== undefined) j.contractedHoursPerWeek = args.contractedHoursPerWeek;
     if (args.onCallAnnual !== undefined) j.onCallAnnual = args.onCallAnnual;
+    if (args.billingRate !== undefined) setOpt(j, 'billingRate', args.billingRate ?? undefined);
+    if (args.commissionPct !== undefined) setOpt(j, 'commissionPct', args.commissionPct ?? undefined);
     checkJob(j);
     return j;
   });
@@ -2203,8 +2469,8 @@ function pensionChanges(before: Pension, after: Pension): FieldChange[] {
 }
 
 /**
- * Remove a job as FinanceContext.removeJob does: its salary, bonus, overtime and
- * hours rows go too, OTP posted for its bonuses and overtime stops holding back
+ * Remove a job as FinanceContext.removeJob does: its salary, bonus, overtime,
+ * hours and billed-hours rows go too, OTP posted for its bonuses and overtime stops holding back
  * other pay, and an OTP scheme linked to it falls back to every job's pay from
  * the next unposted month (`pension`).
  */
@@ -2235,6 +2501,11 @@ export function deleteJob(blob: ExportPayload, args: { id: string }, monthKey = 
     blob.hoursSnapshots = hours.kept;
     for (const r of hours.removed) changes.push(diff(`hoursSnapshots[${r.id}]`, r, null));
   }
+  const billed = splitJobRows(blob.billedHours ?? [], args.id);
+  if (billed.removed.length > 0) {
+    blob.billedHours = billed.kept;
+    for (const r of billed.removed) changes.push(diff(`billedHours[${r.id}]`, r, null));
+  }
   const pension = blob.pension;
   if (pension) {
     const next = pensionAfterJobRemoved(pension, args.id, salariesBefore, jobsBefore, bonusesBefore, overtimeBefore, monthKey);
@@ -2259,8 +2530,8 @@ function otpRecordPerRow(
   const pension = blob.pension;
   if (!pension) return [];
   const jobs = blob.jobs ?? [];
-  const fixedGross = activeJobBreakdown(blob.salaries ?? [], jobs, monthKey).reduce((s, c) => s + c.gross, 0);
-  const next = pensionBeforePayChange(pension, fixedGross, before.bonuses, before.overtime, jobs, monthKey);
+  const pay = otpPayBasis({ salaries: blob.salaries ?? [], jobs, ...before }, monthKey);
+  const next = pensionBeforePayChange(pension, pay, before.bonuses, before.overtime, jobs, monthKey);
   if (next === pension) return [];
   blob.pension = next;
   return pensionChanges(pension, next);
@@ -2302,7 +2573,7 @@ function applyJobLink<T extends { jobId?: string }>(blob: ExportPayload, row: T,
 /** Change a bonus as the record dialog does. jobId null makes it unassigned. Only given fields change. */
 export function updateBonus(
   blob: ExportPayload,
-  args: { id: string; date?: string; amount?: number; type?: BonusType; jobId?: string | null; includeInBudget?: boolean; notes?: string },
+  args: { id: string; date?: string; amount?: number; type?: BonusType; jobId?: string | null; includeInBudget?: boolean; holidayPay?: boolean; notes?: string },
   monthKey = osloMonthKey(),
 ): FieldChange[] {
   requireFields(args, 'bonus');
@@ -2313,7 +2584,10 @@ export function updateBonus(
     if (args.amount !== undefined) b.amount = args.amount;
     if (args.type !== undefined) b.type = args.type;
     applyJobLink(blob, b, args.jobId);
+    // Only a change of type or job can make one; a payslip can store a commission with no job.
+    if (b.type === 'commission' && !b.jobId && (args.type !== undefined || args.jobId !== undefined)) throw new Error(COMMISSION_NEEDS_JOB);
     if (args.includeInBudget !== undefined) setOpt(b, 'includeInBudget', args.includeInBudget || undefined);
+    if (args.type !== undefined || args.holidayPay !== undefined) setOpt(b, 'holidayPay', holidayPayChoice(b.type, args.holidayPay ?? b.holidayPay).holidayPay);
     if (args.notes !== undefined) setOpt(b, 'notes', cleanNotes(args.notes));
     return b;
   });
@@ -2413,6 +2687,45 @@ export function deleteHoursSnapshot(blob: ExportPayload, args: { id: string }): 
   return changes;
 }
 
+export function addBilledHours(blob: ExportPayload, args: Omit<BilledHoursEntry, 'rate'> & { rate?: number }): FieldChange[] {
+  requireMonth(args.periodMonth, 'periodMonth');
+  requireJob(blob, args.jobId);
+  const rate = args.rate ?? blob.jobs?.find((j) => j.id === args.jobId)?.billingRate;
+  if (rate === undefined) throw new Error('rate is required: the job has no billingRate');
+  const notes = cleanNotes(args.notes);
+  const row: BilledHoursEntry = {
+    id: args.id, jobId: args.jobId, periodMonth: args.periodMonth, hours: args.hours, rate, ...(notes ? { notes } : {}),
+  };
+  blob.billedHours = [...(blob.billedHours ?? []), row];
+  return [diff(`billedHours[${row.id}]`, null, row)];
+}
+
+/** Change a billed-hours row as the record dialog does. Only given fields change. */
+export function updateBilledHours(
+  blob: ExportPayload,
+  args: { id: string; periodMonth?: string; jobId?: string; hours?: number; rate?: number; notes?: string },
+): FieldChange[] {
+  requireFields(args, 'billed hours');
+  if (args.periodMonth !== undefined) requireMonth(args.periodMonth, 'periodMonth');
+  if (args.jobId !== undefined) requireJob(blob, args.jobId);
+  const { list, changes } = patchRow(blob.billedHours, args.id, 'billedHours', 'billed-hours row', (h) => {
+    if (args.periodMonth !== undefined) h.periodMonth = args.periodMonth;
+    if (args.jobId !== undefined) h.jobId = args.jobId;
+    if (args.hours !== undefined) h.hours = args.hours;
+    if (args.rate !== undefined) h.rate = args.rate;
+    if (args.notes !== undefined) setOpt(h, 'notes', cleanNotes(args.notes));
+    return h;
+  });
+  blob.billedHours = list;
+  return changes;
+}
+
+export function deleteBilledHours(blob: ExportPayload, args: { id: string }): FieldChange[] {
+  const { list, changes } = removeById(blob.billedHours ?? [], args.id, 'billedHours', 'billed-hours row');
+  blob.billedHours = list;
+  return changes;
+}
+
 export const PAY_PERIODS: readonly PayPeriod[] = ['month', '14d', 'week'];
 
 /**
@@ -2461,12 +2774,13 @@ export function setPayday(blob: ExportPayload, args: { day: number }): FieldChan
  * `reimbursements` (the slip's expense refund lines) are stored on the payslip
  * and matched to open outlays paid on or before the month's payday, which are
  * marked refunded with source 'payslip', as the import does. The payday is the
- * nominal day the app shows (a day past the month's length lands on its last
+ * slip's own pay date when the app's import stored it, else the nominal day the app shows (a day past the month's length lands on its last
  * day; no weekend shift), or the month's end without a payday. Omitted, the
  * lines already stored for the month stay and nothing is matched again; [] or
  * null replaces or removes them. When lines are replaced or removed, the
  * month's earlier payslip matches are opened first. The report lists matched
- * and unmatched lines and the earlier matches opened again.
+ * and unmatched lines, the outlay an unmatched line may pay back in part
+ * (`suggested`, nothing is saved for it) and the earlier matches opened again.
  */
 export function setPayslip(
   blob: ExportPayload,
@@ -2474,7 +2788,7 @@ export function setPayslip(
     month: string; net: number; gross?: number; tax?: number; base?: number; holidayPay?: number;
     reimbursements?: { ref: string; amount: number }[] | null;
   },
-): { changes: FieldChange[]; report: { refunds: PayslipRefundResult | null; reopened: string[] } } {
+): { changes: FieldChange[]; report: { refunds: (PayslipRefundResult & { suggested?: { ref: string; amount: number; id: string }[] }) | null; reopened: string[] } } {
   requireMonth(args.month, 'month');
   const before = blob.payslips?.[args.month] ?? null;
   const lines = args.reimbursements === undefined
@@ -2484,6 +2798,7 @@ export function setPayslip(
     gross: args.gross ?? 0, net: args.net, tax: args.tax ?? 0, base: args.base ?? 0,
     ...(args.holidayPay !== undefined ? { holidayPay: args.holidayPay } : {}),
     ...(lines ? { reimbursements: lines } : {}),
+    ...(before?.payDate ? { payDate: before.payDate } : {}),
   };
   blob.payslips = { ...(blob.payslips ?? {}), [args.month]: payslip };
   const incomeBefore = blob.monthlyIncomes?.[args.month] ?? null;
@@ -2491,9 +2806,7 @@ export function setPayslip(
   const changes = [diff(`payslips.${args.month}`, before, payslip), diff(`monthlyIncomes.${args.month}`, incomeBefore, args.net)];
   if (args.reimbursements === undefined) return { changes, report: { refunds: null, reopened: [] } };
 
-  const [y, m] = args.month.split('-').map(Number);
-  const payday = lastPayday(blob.payday ?? 0, new Date(y, m, 0));
-  const payDate = `${args.month}-${payday ? String(payday.getDate()).padStart(2, '0') : '31'}`;
+  const payDate = payslipPayDate(before, args.month, blob.payday ?? 0);
   const txBefore = blob.dailyTransactions ?? [];
   const { txs, result, reopened } = applyPayslipRefunds(txBefore, lines ?? [], args.month, payDate);
   if (txs !== txBefore) {
@@ -2502,7 +2815,11 @@ export function setPayslip(
       if (tx !== txBefore[i]) changes.push(...rowChanges('dailyTransactions', tx.id, txBefore[i], tx));
     });
   }
-  return { changes, report: { refunds: lines ? result : null, reopened } };
+  const suggested = result.unmatched.flatMap(({ ref, amount }) => {
+    const row = suggestedPartialRefund(txs, { ref, amount }, payDate, args.month, lines ?? []);
+    return row ? [{ ref, amount, id: row.id }] : [];
+  });
+  return { changes, report: { refunds: lines ? { ...result, ...(suggested.length ? { suggested } : {}) } : null, reopened } };
 }
 
 /** Remove one month's payslip, as the Budget page does. The month's income override stays. */
@@ -2545,22 +2862,49 @@ export type PensionFields = Partial<Record<PensionNumberKey, number>> & {
   afpEligible?: boolean;
   otpIncludesBonuses?: boolean;
   otpIncludesOvertime?: boolean;
+  otpIncludesOnCall?: boolean;
+  otpUsesLastYearPay?: boolean;
   /** A job id, or null for every job's pay. */
   otpJobId?: string | null;
   otpAutoPost?: boolean;
   ipsAutoPost?: boolean;
   restoreAssumptionDefaults?: boolean;
+  /** The whole list of pension from abroad; a row without an id is new. */
+  foreignPensions?: (Omit<ForeignPension, 'id'> & { id?: string })[];
 };
 
 /**
+ * The given rows as the page's dialog stores them. A field the row's kind or tax
+ * does not use, and one that is missing, is refused rather than dropped or guessed.
+ */
+function foreignPensionList(before: ForeignPension[], rows: NonNullable<PensionFields['foreignPensions']>): ForeignPension[] | undefined {
+  const known = new Set(before.map((r) => r.id));
+  const ids = rows.map((r) => r.id).filter((id) => id !== undefined);
+  if (new Set(ids).size !== ids.length) throw new Error('foreignPensions has the same id twice');
+  const list = rows.map((r) => {
+    const refuse = (msg: string): never => { throw new Error(`foreignPensions "${r.name}": ${msg}`); };
+    if (r.id !== undefined && !known.has(r.id)) refuse(`no row with id "${r.id}"; leave id out for a new row`);
+    if (!r.name.trim() || !r.country.trim()) refuse('name and country are required');
+    if (r.kind === 'account' && (r.growthRate === undefined || r.payoutYears === undefined)) refuse('an account needs growthRate and payoutYears');
+    if (r.kind === 'account' && r.per !== undefined) refuse('per is only for kind income');
+    if (r.kind === 'income' && r.per === undefined) refuse('an income needs per (month or year)');
+    if (r.kind === 'income' && (r.growthRate !== undefined || r.payoutYears !== undefined || r.inWealthTax)) refuse('growthRate, payoutYears and inWealthTax are only for kind account');
+    if ((r.tax === 'percent') !== (r.taxPct !== undefined)) refuse('taxPct goes with tax percent, and only then');
+    return { ...r, id: r.id ?? crypto.randomUUID(), name: r.name.trim(), country: r.country.trim() };
+  });
+  return list.length > 0 ? readForeignPensions(list) : undefined;
+}
+
+/**
  * Change the Pension page's settings as the page does. Plain fields are stored
- * as given, in the page's ranges. The OTP base switches (bonuses, overtime, the
- * job link) go through changeOtpScheme one at a time, as the page's controls do,
+ * as given, in the page's ranges. The OTP base switches (bonuses, overtime,
+ * on-call, last year's pay, the job link) go through changeOtpScheme one at a time, as the page's controls do,
  * so the auto-post record is rebased. Switching an auto-post on stamps the month
  * (and, for OTP, the bonus baseline) as the page's toggle does, and is refused
  * when the page disables the toggle (nothing to post). Order: plain fields
  * (rates included, so a rebase in the same call uses the new rates), then the
- * OTP base, then the auto-posts. Touches only `pension`. The tool also refuses
+ * OTP base, then the auto-posts. Touches only `pension`
+ * (and, on a restore, the paths it takes out of `touched`). The tool also refuses
  * the posting fields while a posting is due (assertPensionPostingsSettled).
  */
 export function updatePension(blob: ExportPayload, args: PensionFields, monthKey = osloMonthKey()): FieldChange[] {
@@ -2590,11 +2934,13 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
   }
   if (args.folketrygdSingle !== undefined) p = { ...p, folketrygdSingle: args.folketrygdSingle };
   if (args.afpEligible !== undefined) p = { ...p, afpEligible: args.afpEligible };
+  if (args.foreignPensions !== undefined) p = { ...p, foreignPensions: foreignPensionList(readForeignPensions(cur.foreignPensions), args.foreignPensions) };
 
   const jobs = blob.jobs ?? [];
   const bonuses = blob.bonuses ?? [];
   const overtime = blob.overtime ?? [];
-  const fixedGross = activeJobBreakdown(blob.salaries ?? [], jobs, monthKey).reduce((s, c) => s + c.gross, 0);
+  const pay = { salaries: blob.salaries ?? [], jobs, bonuses, overtime };
+  const basis = otpPayBasis(pay, monthKey);
   if (args.otpJobId && !jobs.some((j) => j.id === args.otpJobId)) throw new Error(`no job with id "${args.otpJobId}"`);
   const scheme: OtpBaseScheme[] = [];
   if (args.otpIncludesBonuses !== undefined && args.otpIncludesBonuses !== (p.otpIncludesBonuses === true)) {
@@ -2603,19 +2949,24 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
   if (args.otpIncludesOvertime !== undefined && args.otpIncludesOvertime !== (p.otpIncludesOvertime === true)) {
     scheme.push({ otpIncludesOvertime: args.otpIncludesOvertime });
   }
+  if (args.otpIncludesOnCall !== undefined && args.otpIncludesOnCall !== (p.otpIncludesOnCall !== false)) {
+    scheme.push({ otpIncludesOnCall: args.otpIncludesOnCall });
+  }
+  if (args.otpUsesLastYearPay !== undefined && args.otpUsesLastYearPay !== (p.otpUsesLastYearPay === true)) {
+    scheme.push({ otpUsesLastYearPay: args.otpUsesLastYearPay });
+  }
   // The page's select shows the resolved link: a link to a job that is gone reads as every job.
   if (args.otpJobId !== undefined && (args.otpJobId || undefined) !== otpSchemeFor(p, jobs).otpJobId) {
     scheme.push({ otpJobId: args.otpJobId || undefined });
   }
-  for (const patch of scheme) p = changeOtpScheme(p, patch, fixedGross, bonuses, overtime, jobs, monthKey);
+  for (const patch of scheme) p = changeOtpScheme(p, patch, basis, bonuses, overtime, jobs, monthKey);
 
   if (args.otpAutoPost !== undefined && args.otpAutoPost !== p.otpAutoPost) {
     if (args.otpAutoPost) {
-      const pay = otpCountedPay(bonuses, overtime, otpSchemeFor(p, jobs));
       const yearly = otpAnnualContribution(
-        otpPensionableIncome(fixedGross, pay, Number(monthKey.slice(0, 4))), p.otpEmployerPct + p.otpEmployeePct, taxYearNow());
+        otpYearBase(pay, otpSchemeFor(p, jobs), monthKey).base, p.otpEmployerPct + p.otpEmployeePct, taxYearNow());
       if (!(yearly > 0)) throw new Error('OTP auto-post needs a recorded salary and an OTP rate above 0');
-      const next = switchAutoPostOn(otpSchemeFor(p, jobs), 'otp', fixedGross, bonuses, monthKey, overtime);
+      const next = switchAutoPostOn(otpSchemeFor(p, jobs), 'otp', basis, bonuses, monthKey, overtime);
       p = {
         ...p, otpAutoPost: true, otpLastPostedMonth: next.otpLastPostedMonth,
         otpBonusPosted: next.otpBonusPosted, otpBonusPostedByYear: next.otpBonusPostedByYear,
@@ -2627,7 +2978,7 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
   if (args.ipsAutoPost !== undefined && args.ipsAutoPost !== p.ipsAutoPost) {
     if (args.ipsAutoPost) {
       if (!(Math.min(p.ipsAnnualContribution, ipsMaxDeduction()) > 0)) throw new Error('IPS auto-post needs a yearly IPS contribution above 0');
-      p = { ...p, ipsAutoPost: true, ipsLastPostedMonth: switchAutoPostOn(p, 'ips', fixedGross, bonuses, monthKey).ipsLastPostedMonth };
+      p = { ...p, ipsAutoPost: true, ipsLastPostedMonth: switchAutoPostOn(p, 'ips', basis, bonuses, monthKey).ipsLastPostedMonth };
     } else {
       p = { ...p, ipsAutoPost: false };
     }
@@ -2644,12 +2995,15 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
     else out[k] = p[k];
   }
   if (changes.length > 0) blob.pension = out as unknown as Pension;
+  if (args.restoreAssumptionDefaults) changes.push(...untouch(blob, PENSION_ASSUMPTION_KEYS.map((k) => `pension.${k}`)));
   return changes;
 }
 
 // ── Company model (employer-cost page, Avansert) ────────────────────────────
 
 export const COMPANY_GROUP_KINDS: readonly CompanyGroupKind[] = ['delivery', 'support'];
+export const COMPANY_PAY_TYPES: readonly CompanyPayType[] = ['fixed', 'commission'];
+export const COMMISSION_COVERS: readonly CommissionCovers[] = ['pay', 'all'];
 export const COST_LINE_PERS: readonly CostLinePer[] = ['company', 'head', 'pctOfSalary'];
 export type CompanyGroupFields = Partial<Omit<CompanyGroup, 'id'>>;
 export type CompanyCostLineFields = Partial<Omit<CompanyCostLine, 'id'>>;
@@ -2672,7 +3026,7 @@ export function companyChanges(before: CompanyModel, after: CompanyModel): Field
     for (const x of b) {
       const y = a.find((r) => r.id === x.id);
       if (!y) out.push(diff(`companyModel.${path}[${x.id}]`, x, null));
-      else for (const k of Object.keys(y) as (keyof T)[]) field(`${path}[${x.id}].${String(k)}`, x[k], y[k]);
+      else for (const k of Object.keys(y) as (keyof T)[]) field(`${path}[${x.id}].${String(k)}`, x[k] ?? null, y[k]);
     }
     for (const y of a) if (!b.some((x) => x.id === y.id)) out.push(diff(`companyModel.${path}[${y.id}]`, null, y));
   };
@@ -2682,7 +3036,7 @@ export function companyChanges(before: CompanyModel, after: CompanyModel): Field
   field('self.hourlyRate', before.self?.hourlyRate ?? null, after.self?.hourlyRate ?? null);
   field('market.styrk', before.market?.styrk ?? null, after.market?.styrk ?? null);
   field('leave', before.leave ?? null, after.leave ?? null);
-  for (const k of ['resale', 'depreciation', 'financeNet', 'payoutPct', 'owners', 'salaryTarget'] as const) field(k, before[k] ?? null, after[k] ?? null);
+  for (const k of ['resale', 'depreciation', 'financeNet', 'payoutPct', 'owners', 'salaryTarget', 'clientLoss', 'hire', 'cash'] as const) field(k, before[k] ?? null, after[k] ?? null);
   const bq = before.quick;
   const aq = after.quick;
   if (!bq || !aq) field('quick', bq ?? null, aq ?? null);
@@ -2734,13 +3088,32 @@ function checkCostLine(line: { per: CostLinePer; amount: number }) {
 }
 
 /**
+ * Commission needs a delivery group and a %; a group that goes to fixed pay needs
+ * a salary, or its people would be free. A new commission % on a group with fixed
+ * pay would change nothing, so it is refused; the stored one may be sent back.
+ */
+function checkGroupPay(g: CompanyGroup, fields: CompanyGroupFields, prev?: CompanyGroup) {
+  const changed = (['commissionPct', 'commissionCovers'] as const).filter((k) => fields[k] !== undefined && fields[k] !== prev?.[k]);
+  // A support group's own stored row may be sent back too, but not a call that makes the group support and puts it on commission.
+  const asked = fields.payType === 'commission' && (prev?.payType !== 'commission' || prev.kind === 'delivery');
+  if (g.kind !== 'delivery' && (asked || changed.length > 0)) throw new Error('only a delivery group can be on commission: a support group has fixed pay');
+  if (!onCommission(g) && changed.length > 0) throw new Error(`${changed.join(' and ')} is used only for a group on commission: send payType "commission" too`);
+  if (onCommission(g) && g.commissionPct === undefined) throw new Error('commissionPct is required for payType "commission"');
+  if (prev && onCommission(prev) && !onCommission(g) && fields.avgGross === undefined && g.avgGross <= 0) throw new Error('avgGross is required when the group goes from commission to fixed pay');
+}
+
+/**
  * Create (create=true, caller supplies a fresh id) or update a role group. On
  * create, name/kind/count/avgGross are required, and billablePct/hourlyRate too
- * for a delivery group (a support group defaults to 0 for both).
+ * for a delivery group (a support group defaults to 0 for both). A delivery
+ * group on commission needs commissionPct in place of avgGross: the pay worked
+ * out now (`ctx`, the levers at 0) is then stored as its resting fixed salary, so
+ * its people are not free if it goes to fixed pay.
  */
 export function upsertCompanyGroup(
   blob: ExportPayload,
   args: { id: string; create: boolean } & CompanyGroupFields,
+  ctx?: CompanyContext,
 ): FieldChange[] {
   const { id, create, ...fields } = args;
   return writeCompany(blob, (m) => {
@@ -2751,22 +3124,30 @@ export function upsertCompanyGroup(
         && !((fields.billablePct ?? prev.billablePct) > 0 && (fields.hourlyRate ?? prev.hourlyRate) > 0)) {
         throw new Error('billablePct and hourlyRate are required for a delivery group');
       }
-      return { ...m, groups: patchById(m.groups, id, fields, 'companyModel.groups', 'company group').list };
+      const { list } = patchById(m.groups, id, fields, 'companyModel.groups', 'company group');
+      checkGroupPay(list.find((g) => g.id === id)!, fields, prev);
+      return { ...m, groups: list };
     }
     if (m.groups.some((g) => g.id === id)) throw new Error(`a company group with id "${id}" already exists`);
-    const { name, kind, count, avgGross, billablePct, hourlyRate, realizationPct } = fields;
-    if (!name || !kind || count === undefined || avgGross === undefined) {
+    const { name, kind, count, avgGross, billablePct, hourlyRate, realizationPct, payType, commissionPct, commissionCovers } = fields;
+    if (!name || !kind || count === undefined || (avgGross === undefined && payType !== 'commission')) {
       throw new Error('name, kind, count and avgGross are required to create a company group');
     }
     if (kind === 'delivery' && (billablePct === undefined || hourlyRate === undefined)) {
       throw new Error('billablePct and hourlyRate are required for a delivery group');
     }
     const group: CompanyGroup = {
-      id, name, kind, count, avgGross,
+      id, name, kind, count, avgGross: avgGross ?? 0,
       billablePct: billablePct ?? 0,
       hourlyRate: hourlyRate ?? 0,
       realizationPct: realizationPct ?? 100,
+      ...definedOnly<CompanyGroup>({ payType, commissionPct, commissionCovers }),
     };
+    checkGroupPay(group, fields);
+    if (avgGross === undefined) {
+      group.avgGross = ctx ? Math.round(calcCompany({ ...m, groups: [group] }, ctx, NEUTRAL_LEVERS).groups[0].avgGross) : 0;
+      if (group.avgGross <= 0) throw new Error('avgGross is required: the commission pay works out to 0 kr');
+    }
     return { ...m, groups: [...m.groups, group] };
   });
 }
@@ -2807,6 +3188,12 @@ export interface CompanySettingsFields {
   hours?: Partial<CompanyModel['hours']>;
   bonus?: Partial<CompanyModel['bonus']>;
   levers?: Partial<CompanyLevers>;
+  /** A ready scenario of "Hva om": sets its levers (before `levers` above) and turns the client loss on or off. */
+  scenario?: CompanyScenarioKey;
+  /** The fields of the scenario "clientLoss"; null removes them and turns it off. */
+  clientLoss?: Partial<Omit<CompanyClientLoss, 'active'>> | null;
+  /** "Penger på konto": only given fields change; null puts one field, or all of them, back to the default. An opening without a year is for the model's year. */
+  cash?: { [K in keyof StoredCashFields]: K extends 'openingYear' ? number : number | null } | null;
   /** Target margin on you for the fair salary, % (0-60); null = the consulting margin before bonus (without resale and depreciation). */
   targetMarginPct?: number | null;
   /** Your own billable share and list rate where they differ from your group; null = use the group's. */
@@ -2835,19 +3222,84 @@ export interface CompanySettingsFields {
 const definedOnly = <T extends object>(patch: Partial<T> | undefined): Partial<T> =>
   Object.fromEntries(Object.entries(patch ?? {}).filter(([, v]) => v !== undefined)) as Partial<T>;
 
+/**
+ * Choose a scenario and set the client-loss fields. The loss is never on with a
+ * field nobody gave, and fields that would change no number are refused.
+ */
+function withScenario(m: CompanyModel, scenario: CompanyScenarioKey | undefined, clientLoss: CompanySettingsFields['clientLoss']): CompanyModel {
+  if (clientLoss === null) {
+    if (scenario === 'clientLoss') throw new Error('clientLoss null turns the client loss off, so it cannot go with scenario "clientLoss"');
+    const off = { ...m, clientLoss: undefined };
+    return scenario ? chooseScenario(off, scenario) : off;
+  }
+  const given = definedOnly<Omit<CompanyClientLoss, 'active'>>(clientLoss);
+  const next = scenario ? chooseScenario(m, scenario) : m;
+  const changed = (Object.keys(given) as (keyof typeof given)[]).some((k) => given[k] !== m.clientLoss?.[k]);
+  if (!next.clientLoss?.active) {
+    if (changed) throw new Error('clientLoss is used only by the scenario "clientLoss": send scenario "clientLoss" too');
+    return next;
+  }
+  const missing = (['sharePct', 'months', 'fromMonth'] as const).filter((k) => (given[k] ?? m.clientLoss?.[k]) === undefined);
+  if (missing.length) throw new Error(`scenario "clientLoss" needs clientLoss with ${missing.join(', ')}: none is stored yet`);
+  return { ...next, clientLoss: { ...next.clientLoss, ...given } };
+}
+
+export interface CompanyHireFields {
+  active: boolean;
+  year?: number;
+  groupId?: string;
+  count?: number;
+  fromMonth?: number;
+  rampMonths?: number;
+  onceEach?: number;
+}
+
+/**
+ * "Ny ansettelse" on or off. On, it is for the model's year, and a new one needs
+ * who, how many and when; the start-up time and the one-time cost begin at the
+ * page's estimates. Off keeps the fields.
+ */
+export function setCompanyHire(blob: ExportPayload, args: CompanyHireFields): FieldChange[] {
+  const { active, year, ...rest } = args;
+  const given = definedOnly<Omit<CompanyHireFields, 'active' | 'year'>>(rest);
+  return writeCompany(blob, (m) => {
+    if (!active && !m.hire) throw new Error('no new hire is stored, so there is nothing to turn off');
+    const now = taxYearNow();
+    if (active && year !== undefined && year !== now) throw new Error(`the model shows ${now}, so a new hire can start in ${now} only (year ${year} was given)`);
+    const missing = m.hire ? [] : (['groupId', 'count', 'fromMonth'] as const).filter((k) => given[k] === undefined);
+    if (missing.length) throw new Error(`a new hire needs ${missing.join(', ')}: none is stored yet`);
+    const next = { ...DEFAULT_HIRE, ...m.hire, ...given, active, year: active ? now : m.hire!.year } as CompanyHire;
+    if ((active || given.groupId !== undefined) && !m.groups.some((g) => g.id === next.groupId && g.kind === 'delivery')) {
+      throw new Error(`no delivery group with id "${next.groupId}": send a groupId from get_company_model model.groups`);
+    }
+    return { ...m, hire: next };
+  });
+}
+
+/** The stored cash fields after a write. The money in the bank and its year go together. */
+function withCashFields(stored: StoredCashFields | undefined, given: NonNullable<CompanySettingsFields['cash']>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...stored, ...definedOnly(given) };
+  if (given.opening != null) next.openingYear = given.openingYear ?? taxYearNow();
+  if (given.openingYear !== undefined && next.opening == null) throw new Error('openingYear needs opening: the money in the bank on 1 January of that year');
+  // null = back to the default: the field is not stored.
+  return Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null));
+}
+
 /** Change the model's settings. Only given fields change; levers are clamped to their slider range. */
 export function updateCompanySettings(blob: ExportPayload, args: CompanySettingsFields): FieldChange[] {
   const {
     mode, selfGroupId, hours, bonus, levers, targetMarginPct, self, market, leave, applyLevers: apply,
-    resale, depreciation, financeNet, payoutPct, owners, salaryTarget,
+    resale, depreciation, financeNet, payoutPct, owners, salaryTarget, scenario, clientLoss, cash,
   } = args;
   if (mode === undefined && selfGroupId === undefined && hours === undefined && bonus === undefined
     && levers === undefined && targetMarginPct === undefined && self === undefined && market === undefined
     && leave === undefined && !apply && resale === undefined && depreciation === undefined && financeNet === undefined
-    && payoutPct === undefined && owners === undefined && salaryTarget === undefined) {
+    && payoutPct === undefined && owners === undefined && salaryTarget === undefined
+    && scenario === undefined && clientLoss === undefined && cash === undefined) {
     throw new Error('no company settings provided');
   }
-  return writeCompany(blob, (m) => {
+  return writeCompany(blob, (stored) => {
+    const m = withScenario(stored, scenario, clientLoss);
     if (selfGroupId !== undefined && !m.groups.some((g) => g.id === selfGroupId && g.kind === 'delivery')) {
       throw new Error(`no delivery group with id "${selfGroupId}"`);
     }
@@ -2864,6 +3316,7 @@ export function updateCompanySettings(blob: ExportPayload, args: CompanySettings
       market: market === null ? undefined : market ?? m.market,
       leave: leave === null ? undefined : leave === undefined ? m.leave : { count: 0, fullPay: true, ...m.leave, ...definedOnly(leave) },
       resale: resale === null ? undefined : resale === undefined ? m.resale : { cost: 0, markupPct: DEFAULT_RESALE_MARKUP_PCT, ...m.resale, ...definedOnly(resale) },
+      cash: cash ? withCashFields(m.cash, cash) : cash === null ? undefined : m.cash,
       depreciation: depreciation === null ? undefined : depreciation ?? m.depreciation,
       financeNet: financeNet === null ? undefined : financeNet ?? m.financeNet,
       payoutPct: payoutPct === null ? undefined : payoutPct ?? m.payoutPct,

@@ -46,7 +46,7 @@ export interface ParsedPayslip {
   reimbursements: PayslipReimbursement[] | null;
   /**
    * Bonus lines of the pay period, one per line on the slip: a pay line whose
-   * text holds «bonus» (not holiday pay) with a positive amount. The year's
+   * text holds «bonus», «provisjon» or «commission» (not holiday pay) with a positive amount. The year's
    * totals are not read. Empty when the slip has none.
    */
   bonuses: PayslipBonus[];

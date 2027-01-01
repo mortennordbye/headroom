@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine } from 'recharts';
 import { ResponsiveContainer } from './ResponsiveContainer';
 import { format, parse } from 'date-fns';
+import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { calcAmortizationSchedule } from '../../lib/calculations';
@@ -28,6 +29,7 @@ interface LtvRow {
 export default function LtvChart({ planPaydown }: { planPaydown: number }) {
   const { t, lang, homeowner, assets, houseGrowthRate, balanceSnapshots } = useFinance();
   const reduced = useReducedMotion();
+  const { fmtPct } = usePct();
   const c = t.charts;
   const dateLocale = dateFnsLocale(lang);
 
@@ -57,7 +59,7 @@ export default function LtvChart({ planPaydown }: { planPaydown: number }) {
     // Remaining term as of today (counts down); ceil so a partial last year is drawn.
     const termYears = effectiveRemainingMonths(homeowner) / 12;
     const schedule = anchorDebt > 0 && termYears > 0
-      ? calcAmortizationSchedule(anchorDebt, homeowner.rente, termYears, planPaydown)
+      ? calcAmortizationSchedule(anchorDebt, homeowner.rente, termYears, planPaydown, homeowner.loanType)
       : [];
     const years = Math.max(1, Math.ceil(termYears));
     const projected: LtvRow[] = Array.from({ length: years + 1 }, (_, y) => {
@@ -85,9 +87,9 @@ export default function LtvChart({ planPaydown }: { planPaydown: number }) {
       <ComposedChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
         <CartesianGrid {...GRID_PROPS} vertical={false} />
         <XAxis dataKey="label" {...AXIS_PROPS} interval="preserveStartEnd" minTickGap={28} />
-        <YAxis tickFormatter={(v) => `${v}%`} {...AXIS_PROPS_Y} width={40} domain={[0, 'auto']} />
-        <Tooltip content={<ChartTooltip valueFormatter={(v) => `${v.toFixed(1)}%`} labelFormatter={(l) => String(l)} />} />
-        <ReferenceLine y={85} stroke={CHART.rust} strokeDasharray="4 4" label={{ value: c.ltvCap, position: 'insideTopRight', fontSize: 10, fill: CHART.rust }} />
+        <YAxis tickFormatter={(v: number) => fmtPct(v)} {...AXIS_PROPS_Y} width={40} domain={[0, 'auto']} />
+        <Tooltip content={<ChartTooltip valueFormatter={(v) => fmtPct(v, 1)} labelFormatter={(l) => String(l)} />} />
+        <ReferenceLine y={85} stroke={CHART.rust} strokeDasharray="4 4" label={{ value: c.ltvCap, position: 'insideTopRight', fontSize: 10, fill: CHART.rustLight }} />
         <Line isAnimationActive={!reduced} name={c.ltvProjected} type="monotone" dataKey="projected" stroke={CHART.teal} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />
         <Line isAnimationActive={!reduced} name={c.ltvActual} type="monotone" dataKey="actual" stroke={CHART.teal} strokeWidth={2} dot={{ r: 2 }} connectNulls />
       </ComposedChart>
