@@ -1,4 +1,5 @@
 import type { Assets } from '../context/FinanceContext';
+import type { HoldingsPlan } from './holdings/model';
 
 // A monthly automation into the investment portfolio moves only the balance: a
 // contribution grows the cost basis, so `unrealizedGain` is deliberately left
@@ -31,6 +32,15 @@ export function pendingGainReview(a: Assets): GainReview | null {
 export function markGainReview(a: Assets, month: string, amount: number): Pick<Assets, 'gainReviewMonth' | 'gainReviewAmount'> {
   const carried = a.gainReviewMonth === month && Number.isFinite(a.gainReviewAmount) ? a.gainReviewAmount! : 0;
   return { gainReviewMonth: month, gainReviewAmount: carried + (Number.isFinite(amount) ? amount : 0) };
+}
+
+/**
+ * A holdings import read both figures off the broker, so the review has its
+ * answer. Not when an account's part of the gain was held or estimated: the
+ * question then stays for the user.
+ */
+export function importAnswersGainReview(plan: HoldingsPlan): boolean {
+  return plan.portfolio !== undefined && !plan.gainUnknown && !plan.unknownAsks?.length;
 }
 
 /** What was paid in: portfolio value minus the unrealized part of it. */

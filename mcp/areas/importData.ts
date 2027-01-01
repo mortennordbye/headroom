@@ -66,7 +66,7 @@ export const importArea: Area = {
           object: 'holdings',
           line: 'Nordnet CSV text. Holdings files (aksjelister_konto-<nr>_<date>.csv, fondslister_konto-<nr>_<date>.csv) replace the stored positions of the kinds they hold for that account; other accounts stay. '
             + 'Transactions files (Transaksjoner → Eksporter CSV) add deposits, withdrawals and dividends per account, merged row by row, so the same rows never count twice. '
-            + 'It writes the holdings, and per target: assets.portfolio and unrealizedGain (an aksjesparekonto: value minus net deposits, which needs its transactions from the opening day; when not known, its part from an earlier import is held, else value minus cost as a marked estimate when a securities move without a value is the cause, else the gain stays), pension.pkbBalance, ipsBalance or otpBalance. '
+            + 'It writes the holdings, and per target: assets.portfolio and unrealizedGain (an aksjesparekonto: value minus net deposits, which needs its transactions from the opening day; when not known, its part from an earlier import is held, else value minus cost as a marked estimate when a securities move without a value is the cause, else the gain stays), pension.pkbBalance, ipsBalance or otpBalance. When the gain is known for every account, it also answers a waiting gain review. '
             + 'A new account goes to the portfolio unless targets says otherwise; a known account keeps its last target. '
             + 'Refused while an automatic posting is due this month or a catch-up waits when it changes the portfolio, IPS or OTP balance (the dry run shows it as refused). '
             + `At most ${MAX_IMPORT_FILES} files and ${MAX_IMPORT_BYTES / 1024 / 1024} MB together.`,

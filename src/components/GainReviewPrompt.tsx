@@ -1,20 +1,33 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState, useSyncExternalStore } from 'react';
+import { Download } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import EditModal from './EditModal';
+import { Button } from './ui/Button';
 import { pendingGainReview, costBasis } from '../lib/gainReview';
+import { isHoldingsImportOpen, onHoldingsImportChange } from '../lib/holdings/importOpen';
 import { parseLocaleNumber } from '../lib/validators';
+
+const HoldingsImportModal = lazy(() => import('./holdings/HoldingsImportModal'));
 
 // Asks for the unrealized gain the month an automation pays into the portfolio.
 // The contribution moves the balance only — the gain follows the market, which
 // the app has no feed for — so this is the one place the figure gets refreshed.
 // The portfolio total comes along as a second field: the user is already looking
-// at the account, so it costs nothing to confirm the sum we posted. Mounted at
+// at the account, so it costs nothing to confirm the sum we posted. A holdings
+// import gives both figures and then answers the question. Mounted at
 // the app root next to CatchupPrompt so it appears regardless of the page.
 const GainReviewPrompt: React.FC = () => {
   const { t, lang, assets, resolveGainReview, formatCurrency } = useFinance();
   const [error, setError] = useState('');
+  const [importing, setImporting] = useState(false);
+  const importOpen = useSyncExternalStore(onHoldingsImportChange, isHoldingsImportOpen);
   const review = pendingGainReview(assets);
+  // Answered, here or in the tab the bookmark opened: the next question starts with the form.
+  if (!review && importing) setImporting(false);
   if (!review) return null;
+  if (importing) return <Suspense fallback={null}><HoldingsImportModal onClose={() => setImporting(false)} /></Suspense>;
+  // An import opened from another place answers the question, or it comes after.
+  if (importOpen) return null;
 
   const save = (values: Record<string, string>, changed: (key: string) => boolean) => {
     const unrealizedGain = parseLocaleNumber(values.unrealizedGain, lang);
@@ -34,11 +47,16 @@ const GainReviewPrompt: React.FC = () => {
     <EditModal
       title={t.gainReview.title}
       header={
-        <p className="text-[12.5px] leading-relaxed text-[var(--text-2)]">
-          {review.amount > 0
-            ? t.gainReview.intro.replace('{amount}', formatCurrency(review.amount))
-            : t.gainReview.introNoAmount}
-        </p>
+        <div className="space-y-3">
+          <p className="text-[12.5px] leading-relaxed text-[var(--text-2)]">
+            {review.amount > 0
+              ? t.gainReview.intro.replace('{amount}', formatCurrency(review.amount))
+              : t.gainReview.introNoAmount}
+          </p>
+          <Button size="sm" variant="secondary" leadingIcon={<Download size={13} />} onClick={() => setImporting(true)}>
+            {t.holdings.importButton}
+          </Button>
+        </div>
       }
       fields={[
         {

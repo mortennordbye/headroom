@@ -23,8 +23,8 @@ export const translations = {
     netLiquidity: 'Netto Likviditetsposisjon',
     gainReview: {
       title: 'Oppdater aksjesparekontoen',
-      intro: 'Vi la {amount} inn i porteføljen denne måneden. Innskuddet endrer ikke gevinsten — den følger markedet, og den kan vi ikke hente. Sjekk kontoen din og fyll inn tallene.',
-      introNoAmount: 'Vi la denne månedens sparing inn i porteføljen. Innskuddet endrer ikke gevinsten — den følger markedet, og den kan vi ikke hente. Sjekk kontoen din og fyll inn tallene.',
+      intro: 'Vi la {amount} inn i porteføljen denne måneden. Innskuddet endrer ikke gevinsten — den følger markedet, og den kan vi ikke hente. Sjekk kontoen din og fyll inn tallene, eller importer dem.',
+      introNoAmount: 'Vi la denne månedens sparing inn i porteføljen. Innskuddet endrer ikke gevinsten — den følger markedet, og den kan vi ikke hente. Sjekk kontoen din og fyll inn tallene, eller importer dem.',
       gainHint: 'Kostpris nå {basis}. Negativt tall hvis du ligger i minus.',
       portfolioHint: 'Dobbeltsjekk summen mens du er inne — vi har satt den til {portfolio}.',
       skip: 'Hopp over',
@@ -4125,8 +4125,8 @@ export const translations = {
     netLiquidity: 'Net Liquidity Position',
     gainReview: {
       title: 'Update your investment account',
-      intro: 'We added {amount} to the portfolio this month. A deposit doesn\'t change the gain — that follows the market, and we have no source for it. Check your account and fill in the numbers.',
-      introNoAmount: 'We added this month\'s saving to the portfolio. A deposit doesn\'t change the gain — that follows the market, and we have no source for it. Check your account and fill in the numbers.',
+      intro: 'We added {amount} to the portfolio this month. A deposit doesn\'t change the gain — that follows the market, and we have no source for it. Check your account and fill in the numbers, or import them.',
+      introNoAmount: 'We added this month\'s saving to the portfolio. A deposit doesn\'t change the gain — that follows the market, and we have no source for it. Check your account and fill in the numbers, or import them.',
       gainHint: 'Cost basis is now {basis}. Use a negative number if you\'re down.',
       portfolioHint: 'Double-check the total while you\'re in there — we set it to {portfolio}.',
       skip: 'Skip',

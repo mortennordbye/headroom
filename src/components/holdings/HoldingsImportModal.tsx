@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ChevronRight, Download, Plus } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { useFinance } from '../../context/FinanceContext';
@@ -16,6 +16,7 @@ import {
   isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv,
 } from '../../lib/holdings/nordnetTransactions';
 import { BOOKMARK_VERSION, buildNordnetBookmarklet } from '../../lib/holdings/nordnetLink';
+import { holdingsImportOpened } from '../../lib/holdings/importOpen';
 import { isOutdatedBookmark } from '../../lib/bookmarklet/link';
 import { BookmarkletInstructions, BookmarkletLink, BookmarkWaitingNotice, FileDropZone, ImportStepLabel, OutdatedBookmarkNotice } from '../import/BookmarkletParts';
 
@@ -40,6 +41,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError, wa
   const { t, lang, assets, pension, holdings, formatCurrencyShort, applyHoldingsImport, dataReady } = useFinance();
   const h = t.holdings;
   const m = h.modal;
+  useEffect(holdingsImportOpened, []);
 
   const [step, setStep] = useState<Step>(initial ? 'review' : initialError || waiting ? 'fetch' : 'pick');
   const [method, setMethod] = useState<Method>('link');
