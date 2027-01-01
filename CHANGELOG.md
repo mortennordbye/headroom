@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.76.0](https://github.com/mortennordbye/headroom/compare/v3.75.0...v3.76.0) (2027-01-01)
+
+
+### Features
+
+* import holdings from the gain question ([#737](https://github.com/mortennordbye/headroom/issues/737)) ([434aeea](https://github.com/mortennordbye/headroom/commit/434aeeaf4b7ce8c0be6bc4096a416ce665cb26ed))
+
 ## [3.75.0](https://github.com/mortennordbye/headroom/compare/v3.74.0...v3.75.0) (2027-01-01)
 
 
