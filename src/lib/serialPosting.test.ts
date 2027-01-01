@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { Debt, FixedExpense } from '../context/FinanceContext';
 import { buildAutomationState, postToDebts, postToHomeowner, stampFixedExpenses } from './automationPlan';
 import { computeAutomationPostings, followedAmount, followersAfterLoanChange, monthlyPaydownPrincipal, type AutomationRule } from './automation';
@@ -141,8 +141,8 @@ describe('an expense that follows a serial debt', () => {
 });
 
 describe('following a serial loan (property)', () => {
-  it('monthly postings and one catch-up give the schedule\'s balance, for the mortgage and a debt', () => {
-    fc.assert(fc.property(
+  it('monthly postings and one catch-up give the schedule\'s balance, for the mortgage and a debt', async () => {
+    await fc.assert(fc.property(
       fc.integer({ min: 10_000, max: 10_000_000 }), fc.integer({ min: 0, max: 2_000 }), fc.integer({ min: 13, max: 360 }), fc.boolean(),
       (balance, r, term, isDebt) => {
         const rate = r / 100;

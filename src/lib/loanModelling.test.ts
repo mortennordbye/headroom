@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { BalanceSnapshot, Debt } from '../context/FinanceContext';
 import {
   calcAmortizationSchedule, calcBorrowingCapacity, calcHomeownerMortgageStatus, calcLoanPayment, calcMonthlyPayment,
@@ -352,8 +352,8 @@ describe('loans (property)', () => {
   const months = fc.integer({ min: 1, max: 480 });
   const opts = { seed: 20_261_231, numRuns: 300 };
 
-  it('the principal paid is the loan, and nothing is left after the last term', () => {
-    fc.assert(fc.property(balance, rate, months, type, (b, r, n, loanType) => {
+  it('the principal paid is the loan, and nothing is left after the last term', async () => {
+    await fc.assert(fc.property(balance, rate, months, type, (b, r, n, loanType) => {
       const rows = calcAmortizationSchedule(b, r, n / 12, 0, loanType);
       expect(rows.length).toBe(Math.ceil(n / 12));
       expect(Math.abs(sum(rows.map(x => x.principalPaid)) - b)).toBeLessThan(0.05);
@@ -365,8 +365,8 @@ describe('loans (property)', () => {
     }), opts);
   }, 30_000);
 
-  it('a year\'s interest is the same from any balance date, and what a month-by-month run gives', () => {
-    fc.assert(fc.property(balance, rate, rate, fc.integer({ min: 13, max: 480 }), type, fc.integer({ min: 1, max: 11 }), fc.integer({ min: 0, max: 12 }), (b, before, now, n, loanType, change, asOf) => {
+  it('a year\'s interest is the same from any balance date, and what a month-by-month run gives', async () => {
+    await fc.assert(fc.property(balance, rate, rate, fc.integer({ min: 13, max: 480 }), type, fc.integer({ min: 1, max: 11 }), fc.integer({ min: 0, max: 12 }), (b, before, now, n, loanType, change, asOf) => {
       const rateHistory = before === now ? undefined : [{ ratePct: before, until: addMonthsKey('2025-12', change) }];
       let bal = b;
       let balanceThen = b;
