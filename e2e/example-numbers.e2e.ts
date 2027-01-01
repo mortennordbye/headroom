@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import type { Page } from '@playwright/test';
-import { test, expect, getBlob, putBlob, seedBlob, type Blob } from './fixtures';
+import { test, expect, getBlob, putBlob, quietBlob, seedBlob, type Blob } from './fixtures';
 
 // A user who skips the guide starts on example numbers. The app says so, and one
 // form replaces them.
@@ -48,10 +48,15 @@ test('the examples are named on both pages, and the form replaces them', async (
   await dialog.getByLabel('Navn på utgift — Huslån').fill('Husleie');
   await dialog.getByRole('button', { name: 'Slett — Trening' }).click();
   await expect(dialog.getByRole('button', { name: 'Slett — Mobil' })).toBeFocused();
-  // Editing digits in a grouped amount works, and it is grouped again after.
+  // A digit removed from "5 000" leaves "5 00": still read as 500, and grouped again at blur.
   const food = dialog.getByLabel('Beløp per måned — Mat');
-  await food.focus();
-  await expect(food).toHaveValue('5000');
+  await food.evaluate((el: HTMLInputElement) => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
+  await food.press('Backspace');
+  await food.blur();
+  await expect(food).toHaveValue('500');
+  // Typing over a selected amount replaces it.
+  await food.selectText();
+  await page.keyboard.type('5000');
   await food.blur();
   await expect(food).toHaveValue(/^5\s000$/);
   await dialog.getByRole('button', { name: 'Lagre' }).click();
@@ -84,7 +89,7 @@ test('Save keeps what another client changed while the form was open', async ({ 
   await putBlob(request, newUser());
   await page.goto('/budget');
   await page.getByRole('button', { name: 'Bruk mine tall' }).click();
-  const { blob } = await getBlob(request);
+  const blob = await quietBlob(request);
   await putBlob(request, { ...blob, fixedExpenses: EXAMPLES.map(e => (e.id === '7' ? { ...e, amount: 6200 } : e)) });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.locator('[data-tour="fixed-expenses"]')).toContainText(/6\s200,00/);
@@ -104,6 +109,27 @@ test('a later month that still uses the example income says so', async ({ page, 
   await page.getByRole('button', { name: 'Neste måned' }).first().click();
   await expect(page.getByText(/· eksempeltall$/)).toBeVisible();
   await expect(notice(page)).toHaveCount(0);
+});
+
+test('the + on a group adds an expense of that type', async ({ page, request }) => {
+  await putBlob(request, newUser());
+  await page.goto('/budget');
+  await page.getByRole('button', { name: 'Bruk mine tall' }).click();
+  const dialog = page.getByRole('dialog');
+  // Every group keeps its +, also after all the examples are gone.
+  await dialog.getByRole('button', { name: 'Fjern alle' }).click();
+  // A row left empty is not saved.
+  await dialog.getByRole('button', { name: 'Legg til — Variabel' }).click();
+  await dialog.getByRole('button', { name: 'Legg til — Abonnement' }).click();
+  await expect(dialog.getByLabel('Navn på utgift — Ny fast utgift').last()).toBeFocused();
+  await page.keyboard.type('Strømming');
+  // An amount is needed.
+  await dialog.getByRole('button', { name: 'Lagre' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Skriv beløpet for Strømming som et tall over 0.');
+  await dialog.getByLabel('Beløp per måned — Strømming').fill('129');
+  await dialog.getByRole('button', { name: 'Lagre' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => ((await getBlob(request)).blob.fixedExpenses as typeof EXAMPLES).map(e => [e.name, e.amount, e.type])).toEqual([['Strømming', 129, 'subscription']]);
 });
 
 test('Cancel keeps the examples, and "Fjern alle" removes them only at save', async ({ page, request }) => {

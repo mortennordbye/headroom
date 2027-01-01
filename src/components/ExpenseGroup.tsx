@@ -7,7 +7,7 @@ import { expenseColor } from '../pages/budget/expenseColor';
  * header band make the grouping unmistakable, and the rows live inside so a
  * category reads as one bounded block.
  */
-export function ExpenseGroup({ type, children }: { type: ExpenseType; children: ReactNode }) {
+export function ExpenseGroup({ type, action, children }: { type: ExpenseType; /** A button at the end of the header. */ action?: ReactNode; children: ReactNode }) {
   const { t } = useFinance();
   return (
     <div
@@ -23,6 +23,7 @@ export function ExpenseGroup({ type, children }: { type: ExpenseType; children: 
       >
         <span className="w-[8px] h-[8px] rounded-[2px] shrink-0" style={{ background: expenseColor(type) }} />
         {t.expenseType[type]}
+        {action && <span className="ml-auto flex">{action}</span>}
       </div>
       <div className="px-3.5">{children}</div>
     </div>

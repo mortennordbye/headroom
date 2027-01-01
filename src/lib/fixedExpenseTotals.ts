@@ -11,7 +11,7 @@ export const amount = (n: number | undefined): number => (Number.isFinite(n) ? M
 
 // Untyped legacy/imported rows count as 'fixed' — matching `expenseColor`'s
 // `type ?? 'fixed'` fallback on the Budget page.
-const TYPE_ORDER: ExpenseType[] = ['fixed', 'variable', 'subscription', 'insurance'];
+export const TYPE_ORDER: readonly ExpenseType[] = ['fixed', 'variable', 'subscription', 'insurance'];
 
 /** The expenses per type, in the stable type order; a type with none is left out. */
 export function groupByExpenseType<T extends Pick<FixedExpense, 'type'>>(expenses: readonly T[]): { type: ExpenseType; expenses: T[] }[] {
