@@ -25,21 +25,25 @@ export function useLeftToSpend() {
   const notRecorded = l.kind === 'past' && !l.recorded;
   const perDay = (l.kind === 'plan' ? c.perDayAverage : l.daysLeft === 1 ? c.lastDay : c.perDay)
     .replace('{perDay}', formatCurrencyShort(l.perDay ?? 0)).replace('{days}', String(l.daysLeft));
-  const ofPlan = c.ofPlan.replace('{plan}', formatCurrencyShort(l.plan));
   /** Why there is no plan, when fixed costs and saving are above the income; else null. */
   const reason = l.shortfall > 0 ? c.shortfall.replace('{amount}', formatCurrencyShort(l.shortfall)) : null;
-  const sub = reason
-    ?? (notRecorded ? c.notRecorded
-      : over ? c.overPlan.replace('{plan}', formatCurrencyShort(l.plan))
-        : planOnly ? perDay
-          : l.kind === 'past' ? ofPlan
-            : `${ofPlan} · ${perDay}`);
+  const single = planOnly || notRecorded;
+  const spent = c.spent.replace('{amount}', formatCurrencyShort(l.spent));
+  const sub = single ? reason ?? (notRecorded ? c.notRecorded : perDay)
+    : over || l.kind === 'past' ? spent : `${spent} · ${perDay}`;
   return {
     ...l,
     over,
     reason,
     label: planOnly ? t.canSpend : notRecorded ? c.titlePlanPast : l.kind === 'past' ? c.titlePast : c.title,
     value: formatCurrencyShort(l.left),
+    /** The start figure and the label over what is left; null when the card shows one figure, the plan. */
+    figures: single ? null : {
+      value: formatCurrencyShort(l.start),
+      leftLabel: l.kind === 'past' ? c.titlePast : c.leftNow,
+      leftPct: l.start > 0 ? (l.left / l.start) * 100 : null,
+      note: l.start < 0 ? c.startShort.replace('{amount}', formatCurrencyShort(l.shortfall)) : null,
+    },
     sub,
   };
 }

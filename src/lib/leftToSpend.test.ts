@@ -7,7 +7,7 @@ const base = { plan: 23_730, spent: 9_368, income: 55_000, reserved: 27_300, pur
 
 describe('leftToSpend', () => {
   it('splits what is left over the days left, today included', () => {
-    expect(leftToSpend(base)).toEqual({ kind: 'now', recorded: true, plan: 23_730, spent: 9_368, left: 14_362, daysLeft: 15, perDay: 957, shortfall: 0 });
+    expect(leftToSpend(base)).toEqual({ kind: 'now', recorded: true, plan: 23_730, start: 23_730, spent: 9_368, left: 14_362, daysLeft: 15, perDay: 957, shortfall: 0 });
   });
   it('has one day left on the last day', () => {
     expect(leftToSpend({ ...base, todayDay: 31 })).toMatchObject({ daysLeft: 1, perDay: 14_362 });
@@ -51,8 +51,18 @@ describe('leftToSpend', () => {
     expect(past([buy('2026-10-03')])).toMatchObject({ kind: 'past', recorded: false });
   });
   it('gives how much fixed costs and saving are above the income', () => {
-    expect(leftToSpend({ ...base, plan: 0, spent: 13_884, reserved: 72_300 })).toMatchObject({ left: -13_884, shortfall: 17_300 });
+    expect(leftToSpend({ ...base, plan: 0, spent: 13_884, reserved: 72_300 })).toMatchObject({ plan: 0, shortfall: 17_300 });
     expect(leftToSpend({ ...base, reserved: 55_000 }).shortfall).toBe(0);
     expect(leftToSpend({ ...base, reserved: NaN }).shortfall).toBe(0);
+  });
+  it('starts below zero by what the income does not cover, in this month and a past one', () => {
+    const short = { ...base, plan: 0, spent: 9_000, income: 40_000, reserved: 43_000 };
+    expect(leftToSpend(short)).toMatchObject({ start: -3_000, left: -12_000, perDay: 0 });
+    expect(leftToSpend({ ...short, monthKey: '2026-11', purchases: [buy('2026-11-03')] })).toMatchObject({ start: -3_000, left: -12_000 });
+    expect(leftToSpend({ ...short, spent: 0 })).toMatchObject({ kind: 'now', start: -3_000, left: -3_000 });
+  });
+  it('a month with no purchase to count from stays at its plan, 0', () => {
+    const short = { ...base, plan: 0, spent: 0, income: 40_000, reserved: 43_000, purchases: [] };
+    for (const monthKey of ['2026-11', '2026-12', '2027-02']) expect(leftToSpend({ ...short, monthKey })).toMatchObject({ start: 0, left: 0, shortfall: 3_000 });
   });
 });

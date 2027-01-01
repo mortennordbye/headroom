@@ -52,7 +52,8 @@ const osloDayOfMonth = (d: Date = new Date()): number => Number(OSLO_DAY.format(
  * the month on screen: a past month with a recorded snapshot reads that month's
  * fixed expenses and savings. `canSpend` is the "Kan bruke" figure
  * (calcRecommendations' recommendedSpending), `spentSoFar` the envelope-aware
- * discretionary spend (SpendVsPlan), `leftToSpend` the difference.
+ * discretionary spend (SpendVsPlan), `leftToSpend` the difference,
+ * lower by what fixed costs and savings take above the income (then `canSpend` is 0).
  * `perDayLeft` is what is left to spend (0 when over) split over the days left
  * in the month, today included: all its days for a future month or when no
  * purchase is recorded this month or the month before, null for a month that is

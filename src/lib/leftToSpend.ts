@@ -16,8 +16,14 @@ export interface LeftToSpend {
   recorded: boolean;
   /** The month's can-spend figure (kr). */
   plan: number;
+  /**
+   * What the month started with: the plan, or below zero by `shortfall` when fixed
+   * costs and saving take more than the income. A month with no purchase to count
+   * from shows only its plan, so there it is the plan.
+   */
+  start: number;
   spent: number;
-  /** plan − spent; negative when more was spent than planned. */
+  /** start − spent; negative when more was spent than there was. */
   left: number;
   /** Days left in the month, today included; all its days for `plan`, 0 for a month that is over. */
   daysLeft: number;
@@ -53,10 +59,13 @@ export function leftToSpend({ plan, spent, income, reserved, purchases, monthKey
   const recorded = purchases.some(tx => isSpend(tx) && months.includes(tx.date.slice(0, 7)));
   const kind = monthKey < nowKey ? 'past' : monthKey > nowKey || !recorded ? 'plan' : 'now';
   const daysLeft = kind === 'past' ? 0 : kind === 'plan' ? daysInMonth : daysInMonth - todayDay + 1;
-  const left = p - s;
+  const shortfall = Math.max(0, whole(reserved - income));
+  const planOnly = s === 0 && (kind === 'plan' || !recorded);
+  const start = planOnly ? p : p - shortfall;
+  const left = start - s;
   return {
-    kind, recorded, plan: p, spent: s, left, daysLeft,
+    kind, recorded, plan: p, start, spent: s, left, daysLeft,
     perDay: daysLeft > 0 ? Math.round(Math.max(0, left) / daysLeft) : null,
-    shortfall: Math.max(0, whole(reserved - income)),
+    shortfall,
   };
 }
