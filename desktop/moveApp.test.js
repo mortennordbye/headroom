@@ -1,8 +1,9 @@
 // The move can put another copy of the app in the Trash and it restarts the app,
 // so the cases that matter are the ones where the offer must not appear.
 
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
-import { translocatedFrom, moveOffer, bundleVersion } from './moveApp.js';
+import { APP_ID, APP_BUNDLE, translocatedFrom, moveOffer, bundleInfo, moveProblem } from './moveApp.js';
 
 const TRANSLOCATED = '/private/var/folders/ab/xyz/T/AppTranslocation/1F2E-33/d/Headroom.app';
 const mounts = (source) => [
@@ -67,27 +68,73 @@ describe('moveOffer', () => {
 
   it('says nothing when the move needs an admin password', () => {
     expect(moveOffer({ ...onDiskImage, canWrite: false })).toBeNull();
-    expect(moveOffer({ ...onDiskImage, canWrite: false, installed: { version: '3.4.0' } })).toBeNull();
+    expect(moveOffer({ ...onDiskImage, canWrite: false, installed: { id: APP_ID, version: '3.4.0' } })).toBeNull();
   });
 
   it('names the older copy it would replace', () => {
-    expect(moveOffer({ ...onDiskImage, installed: { version: '3.4.0' } })).toEqual({ replaces: '3.4.0' });
+    expect(moveOffer({ ...onDiskImage, installed: { id: APP_ID, version: '3.4.0' } })).toEqual({ replaces: '3.4.0' });
+  });
+
+  it("never offers to replace another vendor's Headroom.app", () => {
+    for (const id of ['com.example.headroom', null]) {
+      expect(moveOffer({ ...onDiskImage, installed: { id, version: '3.4.0' } })).toBeNull();
+    }
+  });
+
+  it('says nothing for a renamed copy', () => {
+    expect(moveOffer({ ...onDiskImage, bundlePath: '/Volumes/Headroom/Headroom 2.app' })).toBeNull();
+    expect(moveOffer({ ...translocated('/Users/me/Downloads/Headroom 2.app'), bundlePath: TRANSLOCATED.replace('Headroom', 'Headroom 2') })).toBeNull();
   });
 
   it('never offers to replace the same, a newer or an unreadable version', () => {
     for (const version of ['3.5.0', '3.10.0', null]) {
-      expect(moveOffer({ ...onDiskImage, installed: { version } })).toBeNull();
+      expect(moveOffer({ ...onDiskImage, installed: { id: APP_ID, version } })).toBeNull();
     }
   });
 });
 
-describe('bundleVersion', () => {
-  it('reads the version from an Info.plist', () => {
-    const plist = '<dict>\n<key>CFBundleName</key>\n<string>Headroom</string>\n<key>CFBundleShortVersionString</key>\n\t<string>3.4.0</string>\n</dict>';
-    expect(bundleVersion(plist)).toBe('3.4.0');
+describe('bundleInfo', () => {
+  it('reads the id and version from an Info.plist', () => {
+    const plist = '<dict>\n<key>CFBundleIdentifier</key>\n<string>it.nordbye.headroom</string>\n<key>CFBundleShortVersionString</key>\n\t<string>3.4.0</string>\n</dict>';
+    expect(bundleInfo(plist)).toEqual({ id: 'it.nordbye.headroom', version: '3.4.0' });
   });
 
-  it('is null when there is none', () => {
-    expect(bundleVersion('bplist00')).toBeNull();
+  it('is null for what is not there', () => {
+    expect(bundleInfo('bplist00')).toEqual({ id: null, version: null });
+  });
+
+  it('matches the names the build uses', () => {
+    const config = readFileSync(new URL('./electron-builder.yml', import.meta.url), 'utf8');
+    expect(config).toContain(`\nproductName: ${APP_BUNDLE.replace('.app', '')}\n`);
+    expect(config.startsWith(`appId: ${APP_ID}\n`)).toBe(true);
+  });
+});
+
+describe('moveProblem', () => {
+  const failed = (before, after) => moveProblem({ reason: 'error', before, after });
+
+  it('says only how to do it by hand when nothing changed', () => {
+    for (const text of [failed(null, null), failed(7, 7)]) {
+      expect(text).toMatch(/^To move Headroom yourself/);
+    }
+  });
+
+  it('says where the old version went when the copy did not start', () => {
+    expect(failed(7, null)).toContain('old version is in the Trash');
+    expect(failed(7, null)).not.toContain('incomplete');
+  });
+
+  it('says the new copy is incomplete, with or without an old version', () => {
+    expect(failed(7, 8)).toContain('old version is in the Trash');
+    expect(failed(7, 8)).toContain('incomplete');
+    expect(failed(null, 8)).toContain('incomplete');
+    expect(failed(null, 8)).not.toContain('Trash');
+  });
+
+  it('names the reason when the move never started', () => {
+    expect(moveProblem({ reason: 'unsaved', before: 7, after: 7 })).toContain('not saved yet');
+    expect(moveProblem({ reason: 'space', before: 7, after: 7 })).toContain('free space');
+    expect(moveProblem({ reason: 'running', before: 7, after: 7 })).toContain('is running');
+    expect(moveProblem({ reason: 'exists', before: 7, after: 7 })).toContain('already a copy');
   });
 });

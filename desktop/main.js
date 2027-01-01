@@ -14,15 +14,17 @@ const { promisify } = require('util');
 const {
   findUpdate, homebrewPrefix, LATEST_PAGE, BREW_UPGRADE, BREW_REINSTALL, ARM_BREW_PREFIX,
 } = require('./update');
-const { translocatedFrom, moveOffer, bundleVersion } = require('./moveApp');
+const { APP_BUNDLE, translocatedFrom, moveOffer, bundleInfo, moveProblem } = require('./moveApp');
 const { SCHEME, callbackPath, findDeepLink } = require('./deepLink');
-const { settlePage, createCloseGuard } = require('./closeGuard');
+const { settlePage, pageWouldAskToStay, createCloseGuard } = require('./closeGuard');
 
 const SERVER_ENTRY = path.join(__dirname, 'server', 'index.js');
 const DATA_DIR = path.join(app.getPath('userData'), 'data');
 // Deliberately outside DATA_DIR: that folder is the user's financial data, and
 // what it holds is what the backups and the export promise to hold.
 const UPDATE_STATE = path.join(app.getPath('userData'), 'update-state.json');
+// Where Electron puts the app when it moves itself (macOS).
+const MOVE_TARGET = path.join('/Applications', APP_BUNDLE);
 const HOST = '127.0.0.1';
 // A fixed default port keeps the app's origin (and so its browser storage)
 // stable across launches. Falls forward if something else already holds the
@@ -260,35 +262,45 @@ function onReadOnlyVolume(target) {
   }
 }
 
-// The facts moveOffer() decides on. `target` is where Electron puts the app.
+// <bundle>/Contents/MacOS/Headroom
+function runningBundle() {
+  return path.resolve(process.execPath, '..', '..', '..');
+}
+
+// Electron trashes the old copy before it copies, so a full disk would cost the
+// user that copy. `du` and not fs: Electron's fs shows app.asar as a folder.
+async function fitsInApplications() {
+  const { stdout } = await promisify(execFile)('/usr/bin/du', ['-sk', runningBundle()]);
+  const { bavail, bsize } = fs.statfsSync('/Applications');
+  return bavail * bsize > parseInt(stdout, 10) * 1024;
+}
+
+// The facts moveOffer() decides on.
 async function findMoveOffer() {
-  // <bundle>/Contents/MacOS/Headroom
-  const bundlePath = path.resolve(process.execPath, '..', '..', '..');
-  const target = path.join('/Applications', path.basename(bundlePath));
+  const bundlePath = runningBundle();
   let mountOutput = '';
   if (bundlePath.includes('/AppTranslocation/')) {
     mountOutput = (await promisify(execFile)('/sbin/mount')).stdout;
   }
   let installed = null;
-  if (fs.existsSync(target)) {
-    installed = { version: null };
+  if (fs.existsSync(MOVE_TARGET)) {
+    installed = { id: null, version: null };
     try {
-      installed.version = bundleVersion(fs.readFileSync(path.join(target, 'Contents', 'Info.plist'), 'utf8'));
+      installed = bundleInfo(fs.readFileSync(path.join(MOVE_TARGET, 'Contents', 'Info.plist'), 'utf8'));
     } catch {
       // Not readable: moveOffer() leaves such a copy alone.
     }
   }
-  const offer = moveOffer({
+  return moveOffer({
     bundlePath,
     readOnly: onReadOnlyVolume(bundlePath),
     translocatedSource: translocatedFrom(bundlePath, mountOutput),
     homebrew: homebrewPrefix({ platform: process.platform, exists: fs.existsSync }) !== null,
-    canWrite: canWrite('/Applications') && (!installed || canWrite(target)),
-    inHomeApplications: fs.existsSync(path.join(app.getPath('home'), 'Applications', path.basename(bundlePath))),
+    canWrite: canWrite('/Applications') && (!installed || canWrite(MOVE_TARGET)),
+    inHomeApplications: fs.existsSync(path.join(app.getPath('home'), 'Applications', APP_BUNDLE)),
     installed,
     currentVersion: app.getVersion(),
   });
-  return offer && { ...offer, target };
 }
 
 // Running from the disk image is slow, and nothing tells the user that the app
@@ -311,40 +323,53 @@ async function offerMove() {
     defaultId: 0,
     cancelId: 1,
   });
-  if (response === 0) moveToApplications(offer);
+  if (response === 0) await moveToApplications(offer);
   if (response === 2) rememberInState({ moveNoticeDismissed: true });
   return true;
+}
+
+function inode(target) {
+  return fs.statSync(target, { throwIfNoEntry: false })?.ino ?? null;
 }
 
 // On success Electron quits the app the ordinary way, so closeGuard saves the page
 // and will-quit stops the server. The new copy is opened only when this process is
 // gone, so the single-instance lock is free by then.
-function moveToApplications({ replaces, target }) {
-  let problem;
+async function moveToApplications({ replaces }) {
+  const before = inode(MOVE_TARGET);
+  let reason = 'error';
   try {
-    const moved = app.moveToApplicationsFolder({
-      // The user said yes to replacing one older copy that was not running. A copy
-      // that runs, or that appeared while the dialog was open, is left alone.
-      conflictHandler: (type) => {
-        if (type === 'exists' && replaces) return true;
-        problem = type === 'existsAndRunning'
-          ? 'The copy in your Applications folder is running. Quit it, then try again.'
-          : 'There is already a copy in your Applications folder.';
-        return false;
-      },
-    });
-    if (moved) return;
+    const fits = await fitsInApplications();
+    // Save first, and check last. Staying in the unsaved-changes dialog after the
+    // move would leave Electron waiting, and Headroom would open again at some later quit.
+    const page = mainWindow.webContents;
+    await settlePage(page);
+    if (!fits) {
+      reason = 'space';
+    } else if (await pageWouldAskToStay(page)) {
+      reason = 'unsaved';
+    } else {
+      if (closeGuard.quitting) return; // the user quit while the page was saving
+      const moved = app.moveToApplicationsFolder({
+        // The user said yes to replacing one older copy that was not running. A copy
+        // that runs, or that appeared while the dialog was open, is left alone.
+        conflictHandler: (type) => {
+          if (type === 'exists' && replaces) return true;
+          reason = type === 'existsAndRunning' ? 'running' : 'exists';
+          return false;
+        },
+      });
+      if (moved) return;
+    }
   } catch (err) {
     console.error(`[move] ${err.message}`);
-    problem = 'To move it yourself, quit Headroom and drag it to your Applications folder in Finder.';
-    if (replaces && !fs.existsSync(target)) problem += ' The old version is in the Trash.';
   }
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  dialog.showMessageBox(mainWindow, {
+  if (closeGuard.quitting || !mainWindow || mainWindow.isDestroyed()) return;
+  await dialog.showMessageBox(mainWindow, {
     type: 'warning',
     title: 'Move to Applications',
     message: 'Headroom was not moved',
-    detail: `${problem ?? ''}\n\nYou can keep using Headroom from here. Your data stays untouched.`.trim(),
+    detail: `${moveProblem({ reason, before, after: inode(MOVE_TARGET) })}\n\nYou can keep using Headroom from here. Your data stays untouched.`,
     buttons: ['OK'],
   });
 }
@@ -374,7 +399,11 @@ async function start() {
   // At most one of them asks. The Intel notice comes first: it wants another
   // download, so moving this one would be wasted.
   warnIfTranslated()
-    .then((asked) => asked || offerMove())
+    // Not in the middle of a bank link: the move restarts the app.
+    .then((asked) => asked || (callback ? false : offerMove().catch((err) => {
+      console.error(`[move] offer failed: ${err.message}`);
+      return false;
+    })))
     .then((asked) => (asked ? null : checkForUpdate()))
     .catch((err) => console.error(`[update] check failed: ${err.message}`));
 }

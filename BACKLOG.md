@@ -89,11 +89,10 @@ in git and the CHANGELOG, not here.
 - **The update check only notifies.** Self-install needs both platforms signed, and macOS stays
   unsigned. **Where**:
   `desktop/update.js`, `desktop/main.js`.
-- **The move to Applications and the quarantine cost are not tried on a real download.** The app offers
-  to move itself when it runs from a disk image or is translocated. Not tried: whether macOS lets an
-  ad-hoc signed build replace an older copy in `/Applications`, and how much time Gatekeeper adds to
-  a launch. Not done because the Gatekeeper prompt needs a person. **Unblock**: open a quarantined
-  download on a Mac, with and without an older copy installed, and time the launches.
+- **The offer to move to Applications is not tried on a real quarantined download.** The move works
+  from a disk image, but nobody has checked that the offer appears when Gatekeeper translocates the
+  app, or measured how much time Gatekeeper adds to a launch. Not done because the Gatekeeper prompt
+  needs a person. **Unblock**: open a downloaded release on a Mac and time the launches.
   **Where**: `desktop/main.js`, `desktop/moveApp.js`.
 - **A real bank link from the desktop app is not tested end to end.** The `headroom://` return
   through the relay page is in place and its pure parts are unit-tested, but nobody has checked
