@@ -120,7 +120,9 @@ describe('import_data action holdings through the real server', () => {
     const after = (await getBlob()).blob;
     expect(after.assets.portfolio).toBe(239840);
     expect(after.holdings!.flows!['11112222']).toMatchObject({ from: '2020-01-10', to: '2021-03-02' });
-    expect({ ...after, holdings: undefined, assets: before.assets }).toEqual({ ...before, holdings: undefined });
+    // The figure also counts as confirmed in the month of the import.
+    expect(Object.keys(after.touched ?? {})).toEqual(['assets.portfolio']);
+    expect({ ...after, holdings: undefined, assets: before.assets, touched: before.touched }).toEqual({ ...before, holdings: undefined });
 
     const h = (await call('get_assets', { view: 'holdings' })).json<{ accounts: { id: string }[]; flows: { accountId: string; netDeposits: number }[]; portfolioFlows: { netDeposits: number } }>();
     expect(h.accounts.map((a) => a.id)).toEqual(['11112222']);
