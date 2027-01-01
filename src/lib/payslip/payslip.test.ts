@@ -248,6 +248,31 @@ describe('parseVismaPayslip', () => {
     )).toEqual([]);
   });
 
+  it('cancels a correction against the line it takes back, and tells the ones left', () => {
+    const back = withPay('1 Overtid 4,00 450,00 1 800,00 3 150,00', '1 Overtid -4,00 450,00 -1 800,00 3 150,00', '1 Overtid 3,00 450,00 1 350,00 3 150,00');
+    expect(back.overtime.map(o => [o.hours, o.amount])).toEqual([[3, 1350]]);
+    expect(back.corrections).toEqual([]);
+    const left = withPay('1 Overtid 4,00 450,00 1 800,00 1 300,00', '1 Overtid korreksjon -500,00 1 300,00', '1 Bonus 900,00 900,00', '1 Bonus -900,00 0,00', '1 Bonus korreksjon -200,00 0,00');
+    expect(left.overtime.map(o => o.amount)).toEqual([1800]);
+    expect(left.bonuses).toEqual([]);
+    expect(left.corrections).toEqual([
+      { text: 'Bonus korreksjon', amount: -200, of: 'bonus' }, { text: 'Overtid korreksjon', amount: -500, of: 'overtime' },
+    ]);
+  });
+
+  it('counts the hours of a split overtime line once', () => {
+    const hours = (...pay: string[]) => withPay(...pay).overtime.map(o => [o.hours, o.amount]);
+    expect(hours('1 Overtid 4,00 300,00 1 200,00 1 200,00', '1 Overtidstillegg 50 % 4,00 150,00 600,00 600,00')).toEqual([[4, 1200], [0, 600]]);
+    expect(hours('1 Overtid 4,00 300,00 1 200,00 1 200,00', '1 Overtidstillegg 50 % 3,00 150,00 450,00 450,00', '1 Overtidstillegg 100 % 1,00 300,00 300,00 300,00'))
+      .toEqual([[4, 1200], [0, 450], [0, 300]]);
+    expect(hours('1 Overtidstillegg 50 % 4,00 150,00 600,00 600,00')).toEqual([[4, 600]]);
+  });
+
+  it('reads a bonus with a number in brackets in the text, or an amount right after it', () => {
+    expect(withPay('1 Bonus (10,00) 5 000,00 5 000,00').bonuses).toEqual([{ text: 'Bonus (10,00)', amount: 5000 }]);
+    expect(withPay('1 Bonus:5 000,00 5 000,00').bonuses).toEqual([{ text: 'Bonus:', amount: 5000 }]);
+  });
+
   it('keeps a number glued to the text out of a bonus amount', () => {
     expect(withPay('1 Bonus Q4 500,00 1 500,00').bonuses).toEqual([{ text: 'Bonus Q4', amount: 500 }]);
   });
@@ -390,6 +415,15 @@ describe('parseTripletexPayslip', () => {
 
   it('reads no overtime lines', () => {
     expect(p.overtime).toEqual([]);
+  });
+
+  it('cancels a bonus correction, and tells one that is left', () => {
+    const at = TRIPLETEX_LINES.findIndex(l => l.startsWith('Skattetrekk'));
+    const withLine = (line: string) => parseTripletexPayslip([...TRIPLETEX_LINES.slice(0, at), line, ...TRIPLETEX_LINES.slice(at)])!;
+    expect(withLine('Bonus Kvartalsbonus Prosent -5 000,00')).toMatchObject({ bonuses: [], corrections: [] });
+    expect(withLine('Bonus Korreksjon Prosent -400,00')).toMatchObject({
+      bonuses: [{ text: 'Kvartalsbonus', amount: 5000 }], corrections: [{ text: 'Korreksjon', amount: -400, of: 'bonus' }],
+    });
   });
 
   it('reads the bonus line of the period, without the year total', () => {

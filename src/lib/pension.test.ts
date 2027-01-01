@@ -190,6 +190,16 @@ describe('otpCountedPay — overtime and the scheme\'s job', () => {
     expect(otpCountedPay(bonuses, overtime, odd)).toEqual([]);
   });
 
+  it('counts on-call pay by the on-call setting, from every job', () => {
+    const rows = [{ date: '2026-02-10', amount: 8_000, jobId: 'b', kind: 'onCall' as const }, { date: '2026-03-10', amount: 4_000, jobId: 'a' }];
+    const sum = (scheme: Parameters<typeof otpCountedPay>[2]) => otpCountedPay([], rows, scheme).reduce((s, r) => s + r.amount, 0);
+    expect(sum({})).toBe(8_000);
+    expect(sum({ otpJobId: 'a' })).toBe(8_000);
+    expect(sum({ otpIncludesOvertime: true })).toBe(12_000);
+    expect(sum({ otpIncludesOnCall: false })).toBe(0);
+    expect(sum({ otpIncludesOnCall: false, otpIncludesOvertime: true })).toBe(4_000);
+  });
+
   it('counts only the linked job\'s bonuses and overtime, leaving unlinked ones out', () => {
     const scheme = { otpIncludesBonuses: true, otpIncludesOvertime: true, otpJobId: 'a' };
     expect(otpPensionableIncome(600_000, otpCountedPay(bonuses, overtime, scheme), 2026)).toBe(658_000);

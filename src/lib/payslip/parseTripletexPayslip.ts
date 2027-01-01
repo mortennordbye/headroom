@@ -1,3 +1,4 @@
+import { splitCorrections } from './corrections';
 import { isBonusLine } from './bonusType';
 import type { ParsedPayslip, PayslipBonus, PayslipReimbursement } from './types';
 import { parsePayslipAmount, STRICT_AMOUNT as AMOUNT, STRICT_DIGITS as DIGITS } from './parsePayslipAmount';
@@ -100,7 +101,7 @@ function parseBonuses(period: string[]): PayslipBonus[] {
     if (!isBonusLine(line) || /^(?:Ansattutlegg|Gjeld til ansatte|Sum)\b/.test(line)) continue;
     const m = trailing.exec(line);
     const n = amount(m?.[1]);
-    if (!m || n == null || !(n > 0)) continue;
+    if (!m || n == null) continue;
     let text = line.slice(0, m.index).replace(columns, '').trim();
     const rest = /^Bonus\s+(.+)$/i.exec(text);
     if (rest) text = rest[1];
@@ -147,6 +148,8 @@ export function parseTripletexPayslip(lines: string[]): ParsedPayslip | null {
     ? Math.round((gross * holidayAccrued / holidayBase) * 100) / 100
     : null;
 
+  const bonuses = splitCorrections(parseBonuses(period), 'bonus');
+
   return {
     provider: 'tripletex',
     period: h ? `${h[2]}-${MONTHS[h[1].toLowerCase()]}` : null,
@@ -164,7 +167,8 @@ export function parseTripletexPayslip(lines: string[]): ParsedPayslip | null {
     taxWithheld: taxWithheld == null ? null : Math.abs(taxWithheld),
     holidayPayThisYear: holidayPay,
     reimbursements: parseReimbursements(period),
-    bonuses: parseBonuses(period),
+    bonuses: bonuses.lines,
     overtime: [],
+    corrections: bonuses.corrections,
   };
 }

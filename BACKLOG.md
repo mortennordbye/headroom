@@ -16,7 +16,7 @@ in git and the CHANGELOG, not here.
 - **More providers.** Visma and Tripletex are supported; another one is a `PayslipParser` pushed onto
   `PROVIDERS`. **Unblock**: a sample PDF. **Where**: `src/lib/payslip/index.ts`.
 - **Tripletex leaves fields empty.** No annual salary or position %; holiday pay is derived from YTD
-  figures; bonus rows aren't mapped; tabelltrekk and multi-month exports are untested.
+  figures; bonus rows aren't mapped; overtime isn't read; tabelltrekk and multi-month exports are untested.
   **Unblock**: more samples. **Where**: `src/lib/payslip/parseTripletexPayslip.ts`.
 
 ## Bank import

@@ -754,8 +754,9 @@ export interface BonusEntry {
 export interface OvertimeEntry {
   id: string;
   date: string;                   // 'YYYY-MM-DD'
-  hours: number;
+  hours: number;                  // hours worked; 0 for time on call
   amount: number;                 // gross NOK paid
+  kind?: 'onCall';                // pay for being on call (vakt); undefined = overtime
   jobId?: string;                 // optional FK to JobEntry — undefined = unassigned
   includeInBudget?: boolean;      // count this gross toward the month's budget income
   notes?: string;

@@ -2,7 +2,7 @@ import type { ParsedPayslip } from './types';
 import { parseVismaPayslip } from './parseVismaPayslip';
 import { parseTripletexPayslip } from './parseTripletexPayslip';
 
-export type { ParsedPayslip, PayslipReimbursement, PayslipBonus, PayslipOvertime } from './types';
+export type { ParsedPayslip, PayslipReimbursement, PayslipBonus, PayslipCorrection, PayslipOvertime } from './types';
 export { parsePayslipAmount } from './parsePayslipAmount';
 export { guessBonusType } from './bonusType';
 export { payslipBonusDrafts, type PayslipBonusDraft } from './bonusDrafts';

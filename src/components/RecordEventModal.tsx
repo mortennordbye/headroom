@@ -112,6 +112,7 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
   const [otDate, setOtDate] = useState(oTarget?.date ?? '');
   const [otHours, setOtHours] = useState(oTarget ? String(oTarget.hours) : '');
   const [otAmount, setOtAmount] = useState(oTarget ? String(oTarget.amount) : '');
+  const [otOnCall, setOtOnCall] = useState(oTarget?.kind === 'onCall');
   const [otInclude, setOtInclude] = useState(!!oTarget?.includeInBudget);
 
   // Hours
@@ -222,12 +223,15 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
     } else if (entity === 'overtime') {
       const od = normalizeMonthOrDay(otDate, 'day');
       if (od === null || !isValidYearMonthDay(od)) return setError(t.salaryPage.errInvalidDateDay);
-      if (!isNonNegativeNumber(otHours, lang) || !isNonNegativeNumber(otAmount, lang)) return setError(t.salaryPage.errHoursAmountPositive);
+      // Time on call is not worked time, so its hours may stay empty.
+      const hours = otOnCall && otHours.trim() === '' ? '0' : otHours;
+      if (!isNonNegativeNumber(hours, lang) || !isNonNegativeNumber(otAmount, lang)) return setError(t.salaryPage.errHoursAmountPositive);
       const payload = {
         jobId: jobId || undefined,
         date: od,
-        hours: parseLocaleNumber(otHours, lang),
+        hours: parseLocaleNumber(hours, lang),
         amount: parseLocaleNumber(otAmount, lang),
+        kind: otOnCall ? 'onCall' as const : undefined,
         includeInBudget: otInclude || undefined,
         notes: notes.trim() || undefined,
       };
@@ -460,7 +464,8 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
               <input id="re-oa" type="text" inputMode="decimal" value={otAmount} onChange={(e) => setOtAmount(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
             </div>
           </div>
-          {duplicateNote(otDuplicate, t.salary.overtime)}
+          {duplicateNote(otDuplicate, otDuplicate?.kind === 'onCall' ? t.salary.onCallLabel : t.salary.overtime)}
+          {yesNo('re-oc', t.salary.overtimeOnCall, otOnCall, setOtOnCall, t.salary.overtimeOnCallHint)}
           {includeToggle(otInclude, setOtInclude)}
           {region === 'no' && <p className="text-[11px] leading-snug text-[var(--text-2)]">{t.salary.overtimeHolidayHint}</p>}
         </>)}

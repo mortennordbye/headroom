@@ -14,10 +14,10 @@ const registered = (...a: Parameters<typeof run>) => run(...a).map((d) => d.regi
 
 describe('overtimeKind', () => {
   it('tells overtime, on-call and work on call apart', () => {
-    expect(['Overtid 50 %', 'Overtime 100%'].map(overtimeKind)).toEqual(['overtime', 'overtime']);
-    expect(['On-Call support 24/7', 'Beredskapsvakt', 'Hjemmevakt', 'Vakttillegg'].map(overtimeKind)).toEqual(Array(4).fill('onCall'));
+    expect(['Overtid 50 %', 'Overtime 100%', 'Overtid fastlønnede 50 %'].map(overtimeKind)).toEqual(Array(3).fill('overtime'));
+    expect(['On-Call support 24/7', 'Beredskapsvakt', 'Hjemmevakt', 'Vakttillegg', 'Helgevakt', 'Nattevakt'].map(overtimeKind)).toEqual(Array(6).fill('onCall'));
     expect(['On-Call service', 'Utrykning', 'Aktiv vakt'].map(overtimeKind)).toEqual(Array(3).fill('callOut'));
-    expect(['Fastlønn', 'Vaktmester', 'Feriepenger av overtid', 'Overtidsbonus'].map(overtimeKind)).toEqual(Array(4).fill(null));
+    expect(['Fastlønn', 'Vaktmester', 'Feriepenger av overtid', 'Overtidsbonus', 'Fast vakttillegg', 'Fast overtid', 'Fastlønn inkl. overtid'].map(overtimeKind)).toEqual(Array(7).fill(null));
   });
 });
 
@@ -37,6 +37,31 @@ describe('payslipOvertimeDrafts', () => {
   it('lets one typed total stand for several lines, equal or not', () => {
     expect(run([line(2000), line(900)], [row(2900)]).map((d) => [d.registered, d.storedAmount, d.slipAmount])).toEqual([[true, 2900, 2900], [true, 2900, 2900]]);
     expect(run([line(2000), line(900)], [row(3000)]).map((d) => [d.registered, d.storedAmount, d.slipAmount])).toEqual([[true, 3000, 2900], [true, 3000, 2900]]);
+  });
+
+  it('leaves on-call that the yearly pay covers out of the total', () => {
+    const jobs = [job('A', { onCallAnnual: 72000 })];
+    const drafts = run([line(6000, { kind: 'onCall', hours: 100 }), line(1800)], [row(1750)], jobs);
+    expect(drafts.map((d) => [d.registered, d.covered, d.storedAmount, d.slipAmount]))
+      .toEqual([[false, true, undefined, undefined], [true, false, 1750, 1800]]);
+  });
+
+  it('lets stored on-call pay stand for on-call lines only, and pairs the same kind first', () => {
+    const onCall = line(1000, { kind: 'onCall' });
+    expect(registered([onCall, line(1800)], [row(990, { kind: 'onCall' })])).toEqual([true, false]);
+    expect(registered([onCall, line(1000)], [row(1000)])).toEqual([false, true]);
+  });
+
+  it('puts a final payout on the job that ended, by the employer name', () => {
+    const old = job('old', { employer: 'Gammel Kunde', endDate: '2026-09' });
+    const jobs = [old, job('new', { employer: 'Ny Kunde', startDate: '2026-10' })];
+    const at = (employer: string, all = jobs, month = '2026-10') =>
+      payslipOvertimeDrafts({ month, payDate: null, employer, overtime: [line(2000)] }, all, [], 0)[0].jobId;
+    expect(at('GAMMEL KUNDE AS')).toBe('old');
+    expect(at('NY KUNDE AS')).toBe('new');
+    expect(at('UKJENT AS')).toBe('new');
+    expect(at('')).toBe('new');
+    expect(at('GAMMEL KUNDE AS', jobs, '2027-02')).toBe('new');
   });
 
   it('leaves another month and another job out', () => {
@@ -63,7 +88,8 @@ describe('overtimeEntryOf', () => {
   it('keeps hours worked, and saves time on call with none', () => {
     expect(entry({})).toEqual({ date: '2026-10-20', hours: 4, amount: 2000, jobId: 'A', includeInBudget: false, notes: 'note' });
     expect(entry({ kind: 'callOut' })?.hours).toBe(4);
-    expect(entry({ kind: 'onCall', hours: 108 })?.hours).toBe(0);
+    expect(entry({ kind: 'onCall', hours: 108 })).toMatchObject({ hours: 0, kind: 'onCall' });
+    expect(entry({ kind: 'callOut' })).not.toHaveProperty('kind');
     expect(entry({ kind: 'onCall', hours: null })?.hours).toBe(0);
   });
 

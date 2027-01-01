@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type { JobEntry, OvertimeEntry } from '../context/FinanceContext';
+import type { BonusEntry, JobEntry, OvertimeEntry } from '../context/FinanceContext';
 import { translations } from '../i18n/translations';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -15,7 +15,7 @@ const JOB: JobEntry = { id: 'j', startDate: '2024-01', endDate: null, employer: 
 const ctx = {
   t, lang: 'nb' as const, formatCurrency: (n: number) => `${n} kr`, payslips: {}, setPayslip: vi.fn(), setMonthlyIncomeForMonth: vi.fn(),
   dailyTransactions: [], setDailyTransactions: vi.fn(), labelRules: [], internalTransferIds: new Set<string>(),
-  jobs: [JOB], bonuses: [], addBonus: vi.fn(), payday: 0,
+  jobs: [JOB], bonuses: [] as BonusEntry[], addBonus: vi.fn(), payday: 0,
   overtime: [] as OvertimeEntry[],
   addOvertime: vi.fn((e: Omit<OvertimeEntry, 'id'>) => { ctx.overtime = [...ctx.overtime, { ...e, id: `o${ctx.overtime.length}` }]; }),
 };
@@ -46,6 +46,7 @@ const open = async (...pay: string[]) => {
   });
 };
 const field = (label: string) => document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+const hint = (label: string) => document.getElementById(field(label).getAttribute('aria-describedby')!)!.textContent;
 const type = (label: string, value: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(label), value);
   field(label).dispatchEvent(new Event('input', { bubbles: true }));
@@ -56,6 +57,7 @@ beforeEach(() => {
   ctx.jobs = [JOB];
   ctx.overtime = [];
   ctx.addOvertime.mockClear();
+  ctx.addBonus.mockClear();
   host = document.createElement('div');
   document.body.appendChild(host);
 });
@@ -70,7 +72,7 @@ describe('the overtime lines of a payslip', () => {
     save();
     const common = { date: '2026-10-20', jobId: 'j', includeInBudget: false };
     expect(ctx.addOvertime.mock.calls.map(([e]) => e)).toEqual([
-      { ...common, hours: 0, amount: 6000, notes: 'On-Call support 24/7 (antall 100)' },
+      { ...common, kind: 'onCall', hours: 0, amount: 6000, notes: 'On-Call support 24/7 (antall 100)' },
       { ...common, hours: 4, amount: 1800, notes: 'Overtid 50 %' },
     ]);
     expect(ctx.setMonthlyIncomeForMonth).toHaveBeenCalledWith('2026-10', 40000);
@@ -114,5 +116,42 @@ describe('the overtime lines of a payslip', () => {
     type(amount, '2400');
     save();
     expect(ctx.addOvertime.mock.calls.map(([e]) => [e.hours, e.amount])).toEqual([[5.5, 2400]]);
+    // The next import has the slip's own figure against the corrected one: plain text, no fields.
+    await open('1 Overtid 2 500,00 12 500,00');
+    expect(field(hours)).toBeNull();
+    expect(hint('Overtid')).toBe(im.overtimeDiffersHint.replace('{amount}', '2400 kr').replace('{slip}', '2500 kr').replace('{month}', 'oktober 2026'));
+  });
+
+  it('start without a tick when a correction is left, and warn with its amount', async () => {
+    await open(OVERTIME, '1 Overtid korreksjon -500,00 1 300,00', '1 Kvartalsbonus 900,00 900,00', '1 Bonus korreksjon -100,00 800,00');
+    const warnings = [...document.querySelectorAll('[role=status]')].map((p) => p.textContent);
+    expect(warnings).toEqual(['Bonus korreksjon', 'Overtid korreksjon'].map((text, i) =>
+      im.correctionHint.replace('{text}', text).replace('{amount}', ['-100 kr', '-500 kr'][i])));
+    save();
+    expect(ctx.addOvertime).not.toHaveBeenCalled();
+    expect(ctx.addBonus).not.toHaveBeenCalled();
+  });
+
+  it('can be ticked by hand when a correction is left', async () => {
+    await open(OVERTIME, '1 Overtid korreksjon -500,00 1 300,00');
+    act(() => field('Overtid 50 %').click());
+    save();
+    expect(ctx.addOvertime).toHaveBeenCalledTimes(1);
+  });
+
+  it('name the employer, and tie the hint to the tick and the fields', async () => {
+    await open(OVERTIME, '1 Overtid 2 500,00 12 500,00');
+    expect(hint('Overtid 50 %')).toBe(im.overtimeSaveHint.replace('{date}', '20.10.2026').replace('{employer}', 'Eksempel'));
+    expect(hint('Overtid')).toBe(im.overtimeUnreadHint);
+    expect(hint(`${t.salary.overtimeHours}, Overtid`)).toBe(im.overtimeUnreadHint);
+  });
+
+  it('show the covered warning once a line can be saved, and both for on-call', async () => {
+    ctx.jobs = [{ ...JOB, onCallAnnual: 24000 }];
+    await open('1 Utrykning 2 500,00 12 500,00', '1 Vakttillegg 2 000,00 9 000,00');
+    expect(hint('Utrykning')).toBe(im.overtimeUnreadHint);
+    type(`${t.salary.overtimeHours}, Utrykning`, '3');
+    expect(hint('Utrykning')).toBe(im.onCallCoveredHint);
+    expect(hint('Vakttillegg')).toBe(`${im.onCallUnreadHint} ${im.onCallCoveredHint}`);
   });
 });

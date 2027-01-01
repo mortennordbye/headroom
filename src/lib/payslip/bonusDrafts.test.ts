@@ -43,6 +43,10 @@ describe('payslipBonusDrafts', () => {
     expect(payslipBonusDrafts({ ...slip, month: '2022-01', payDate: null }, jobs, [], 0)[0].jobId).toBeNull();
   });
 
+  it('puts a final payout on the job that just ended, by the employer name', () => {
+    expect(payslipBonusDrafts({ ...slip, employer: 'OLD EMPLOYER AS' }, jobs, [], 0)[0].jobId).toBe('old');
+  });
+
   it('falls back to the payday, capped at the month end, then the last day', () => {
     const noDate = { ...slip, month: '2026-02', payDate: null };
     expect(payslipBonusDrafts(noDate, jobs, [], 20)[0].date).toBe('2026-02-20');

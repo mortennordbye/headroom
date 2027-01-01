@@ -19,7 +19,7 @@ import { otpAnnualContribution, otpBonusShareToDate, otpCountedPay, otpPayBasis,
 import type { BonusEntry, ExportPayload, JobEntry, OvertimeEntry, Pension, SalaryEntry } from '../context/FinanceContext';
 
 type OtpBonus = Pick<BonusEntry, 'date' | 'amount' | 'type' | 'jobId'> & { id?: string };
-type OtpOvertime = Pick<OvertimeEntry, 'date' | 'amount' | 'jobId'> & { id?: string };
+type OtpOvertime = Pick<OvertimeEntry, 'date' | 'amount' | 'jobId' | 'kind'> & { id?: string };
 
 /**
  * One bonus or overtime row in the OTP record (`Pension.otpBonusPosted`), keyed

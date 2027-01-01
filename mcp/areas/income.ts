@@ -47,6 +47,7 @@ const bonusHolidayHelp = 'Gives holiday pay (feriepenger). Default: true for a c
 const bonusInBudgetHelp = `${inBudgetHelp} Default on create: true for a commission, else false. Give false when the month's payslip or income override already holds it.`;
 
 const overtimeHours = z.number().min(0).max(10_000).describe('Overtime hours worked. Required on create.');
+const overtimeKindHelp = '`onCall` = pay for being on call (vakt): it counts as on-call in the pay history and the OTP base, and its time is not worked hours, so hours is 0. Leave out for overtime, work on a call-out included.';
 const overtimeAmount = kr.describe('Gross amount paid in kr. Required on create.');
 
 export const incomeArea: Area = {
@@ -192,11 +193,12 @@ export const incomeArea: Area = {
         }),
         recordKind({
           name: 'overtime',
-          line: 'an overtime payout, as the Salary page\'s record dialog (ids in get_income view summary overtimeThisYear, older years in get_income view history with year). On create: date, hours and amount. OTP as for a bonus.',
+          line: 'an overtime payout, as the Salary page\'s record dialog (ids in get_income view summary overtimeThisYear, older years in get_income view history with year). On create: date, hours and amount. OTP as for a bonus. kind `onCall` makes it on-call pay.',
           create: {
             date: isoDate.describe("Payout date 'YYYY-MM-DD'. Required on create."),
             hours: overtimeHours,
             amount: overtimeAmount,
+            kind: z.enum(['onCall']).optional().describe(overtimeKindHelp),
             includeInBudget: z.boolean().optional().describe(inBudgetHelp),
             notes: z.string().max(1000).optional().describe(notesHelp),
             jobId: z.string().min(1).optional().describe(`${rowJobIdHelp} Leave out for unassigned.`),
@@ -206,6 +208,7 @@ export const incomeArea: Area = {
             date: isoDate.optional().describe("Payout date 'YYYY-MM-DD'. Required on create."),
             hours: overtimeHours.optional(),
             amount: overtimeAmount.optional(),
+            kind: z.enum(['onCall']).nullable().optional().describe(`${overtimeKindHelp} On update null = overtime.`),
             jobId: z.string().min(1).nullable().optional().describe(`${rowJobIdHelp} Leave out for unassigned.`),
             includeInBudget: z.boolean().optional().describe(inBudgetHelp),
             notes: z.string().max(1000).optional().describe(notesHelp),

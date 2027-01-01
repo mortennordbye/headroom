@@ -400,6 +400,13 @@ describe('pensionAccrualRules — OTP overtime and the scheme\'s job', () => {
     expect(rule.otpBonusByYear).toEqual({ '2025': 0, '2026': 1_000 });
   });
 
+  it('posts on-call pay by the on-call setting, not the overtime one', () => {
+    const onCall = [{ ...overtime[0], kind: 'onCall' as const }];
+    const post = (over: object) => pensionAccrualRules(input({ ...base, ...due, overtime: onCall, ...over }), LABELS)[0].otpBonusByYear;
+    expect(post({})).toEqual({ '2025': 0, '2026': 1_000 });
+    expect(post({ otpIncludesOnCall: false, otpIncludesOvertime: true })).toEqual({ '2025': 0, '2026': 0 });
+  });
+
   it('posts nothing for overtime with the setting off, but keeps the year tracked', () => {
     const [rule] = pensionAccrualRules(input({ ...base, ...due, overtime }), LABELS);
     expect(rule.amountByMonth).toBeUndefined();

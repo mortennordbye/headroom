@@ -1,4 +1,5 @@
 import { isBonusLine } from './bonusType';
+import { splitCorrections } from './corrections';
 import { overtimeKind } from './overtimeType';
 import type { ParsedPayslip, PayslipBonus, PayslipOvertime } from './types';
 import { parsePayslipAmount, STRICT_AMOUNT } from './parsePayslipAmount';
@@ -73,6 +74,17 @@ interface PayLine {
   firsts: { text: string; n: number }[];
 }
 
+/** The ways to read the amount `raw` at `start` of a line as a column: whole, or without the thousands that are text. */
+function columnReadings(body: string, start: number, raw: string): PayLine['firsts'] {
+  const out: PayLine['firsts'] = [];
+  const groups = raw.split(' ');
+  for (let at = start; groups.length > 0; at += groups[0].length + 1, groups.shift()) {
+    const n = amount(groups.join(' '));
+    if (n != null && (at === 0 || body[at - 1] === ' ') && !/^0\d/.test(groups[0])) out.push({ text: body.slice(0, at).trim(), n });
+  }
+  return out;
+}
+
 /**
  * The pay lines between the «S Beskrivelse …» header and «Bruttolønn»:
  * «<S> <Beskrivelse> [Antall Sats] <Beløp> <Hittil i år>».
@@ -91,18 +103,15 @@ function payLines(lines: string[]): PayLine[] {
     const head = /^\d+\s+/.exec(line);
     if (!head) continue;
     const body = line.slice(head[0].length);
-    const tokens = [...body.matchAll(new RegExp(String.raw`${STRICT_AMOUNT}(?!\s*%)`, 'g'))].slice(-4);
+    const all = [...body.matchAll(new RegExp(String.raw`${STRICT_AMOUNT}(?!\s*%)`, 'g'))]
+      .map(m => ({ at: m.index, n: amount(m[0])!, readings: columnReadings(body, m.index, m[0]) }));
+    // A number that cannot start a column is text («(10,00)»), when the columns are there without it.
+    const columns = all.filter(t => t.readings.length > 0);
+    const tokens = (columns.length >= 2 ? columns : all).slice(-4);
     if (tokens.length < 2) continue;
-    const firsts: PayLine['firsts'] = [];
-    const groups = tokens[0][0].split(' ');
-    for (let at = tokens[0].index; groups.length > 0; at += groups[0].length + 1, groups.shift()) {
-      const n = amount(groups.join(' '));
-      if (n != null && (at === 0 || body[at - 1] === ' ') && !/^0\d/.test(groups[0])) firsts.push({ text: body.slice(0, at).trim(), n });
-    }
-    if (firsts.length === 0) continue;
-    const amounts = tokens.map(t => amount(t[0])!);
-    amounts[0] = firsts[0].n;
-    out.push({ text: firsts[0].text, amounts, firsts });
+    const { at, n, readings } = tokens[0];
+    const firsts = readings.length > 0 ? readings : [{ text: body.slice(0, at).trim(), n }];
+    out.push({ text: firsts[0].text, amounts: [firsts[0].n, ...tokens.slice(1).map(t => t.n)], firsts });
   }
   return out;
 }
@@ -115,20 +124,18 @@ function payLines(lines: string[]): PayLine[] {
 function parseBonuses(lines: PayLine[]): PayslipBonus[] {
   return lines
     .filter(l => isBonusLine(l.text))
-    .map(l => ({ text: l.text, amount: l.amounts[l.amounts.length - 2] }))
-    .filter(b => b.amount > 0);
+    .map(l => ({ text: l.text, amount: l.amounts[l.amounts.length - 2] }));
 }
 
 /** Whether hours × rate gives the amount, with both printed to two decimals. */
 const fits = (hours: number, rate: number, kr: number): boolean =>
-  hours > 0 && rate > 0 && Math.abs(hours * rate - kr) <= (hours + rate) * 0.005 + 0.01;
+  kr !== 0 && Math.abs(hours * rate - kr) <= (Math.abs(hours) + Math.abs(rate)) * 0.005 + 0.01;
 
 /**
  * Overtime and on-call lines among the pay lines. The hours are read only when
  * hours × rate gives the amount. A quantity of 1 can also be a lump sum («1,00
  * 2 500,00 2 500,00»), so for work it counts as an hour only at a rate near
  * the slip's hourly pay. Otherwise the hours are null, for the user to fill in.
- * Corrections (negative amounts) are left out, as for a bonus.
  */
 function parseOvertime(lines: PayLine[], hourlyPay: number | null): PayslipOvertime[] {
   return lines.flatMap((l): PayslipOvertime[] => {
@@ -137,16 +144,35 @@ function parseOvertime(lines: PayLine[], hourlyPay: number | null): PayslipOvert
     const read = l.amounts.length === 4 ? l.firsts.find(f => fits(f.n, rate, kr)) : undefined;
     const text = read?.text ?? l.text;
     const kind = overtimeKind(text);
-    if (!kind || !(kr > 0)) return [];
+    if (!kind || kr === 0) return [];
     const lumpSum = kind !== 'onCall' && read?.n === 1 && !(hourlyPay != null && rate <= hourlyPay * 3);
-    return [{ text, kind, hours: read && !lumpSum ? read.n : null, amount: kr }];
+    return [{ text, kind, hours: read && read.n > 0 && !lumpSum ? read.n : null, amount: kr }];
   });
+}
+
+const isSupplement = (o: PayslipOvertime): boolean => o.kind === 'overtime' && /tillegg|supplement/i.test(o.text);
+
+/**
+ * A slip can split overtime into the base pay and a supplement for the same
+ * hours. The supplement then gets 0 hours: when a base line has its hours, or
+ * the base lines together have the hours of the supplements together.
+ */
+function countHoursOnce(lines: PayslipOvertime[]): PayslipOvertime[] {
+  const base = lines.filter(o => o.kind !== 'onCall' && !isSupplement(o));
+  const sum = (rows: PayslipOvertime[]) => rows.reduce((s, o) => s + (o.hours ?? 0), 0);
+  const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
+  const all = same(sum(base), sum(lines.filter(isSupplement)));
+  return lines.map(o => (isSupplement(o) && o.hours != null && (all || base.some(b => b.hours != null && same(b.hours, o.hours!)))
+    ? { ...o, hours: 0 } : o));
 }
 
 export function parseVismaPayslip(lines: string[]): ParsedPayslip | null {
   if (!looksLikeVisma(lines)) return null;
 
   const pay = payLines(lines);
+  const bonuses = splitCorrections(parseBonuses(pay), 'bonus');
+  const hourlyPay = amount(firstMatch(lines, new RegExp(String.raw`Timesats\s+(${AMOUNT})`)));
+  const overtime = splitCorrections(parseOvertime(pay, hourlyPay), 'overtime');
   const num = new RegExp(String.raw`(\d+)`);
 
   return {
@@ -171,7 +197,8 @@ export function parseVismaPayslip(lines: string[]): ParsedPayslip | null {
     })(),
     holidayPayThisYear: amount(firstMatch(lines, new RegExp(String.raw`Feriepenger årets\s+(${AMOUNT})`))),
     reimbursements: null,
-    bonuses: parseBonuses(pay),
-    overtime: parseOvertime(pay, amount(firstMatch(lines, new RegExp(String.raw`Timesats\s+(${AMOUNT})`)))),
+    bonuses: bonuses.lines,
+    overtime: countHoursOnce(overtime.lines),
+    corrections: [...bonuses.corrections, ...overtime.corrections],
   };
 }

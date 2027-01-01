@@ -15,9 +15,11 @@ export interface PayslipOvertimeDraft extends PayslipOvertime, MonthMatch {
 /**
  * The overtime and on-call lines of one payslip as overtime to save, dated when
  * they are paid, as the bonus lines. Equal amounts stored in the month are
- * paired one to one. When both sides still have overtime after that, none of
- * those lines is saved: one typed total can stand for several lines, and the
- * draft tells both totals. Returns [] when `month` is not 'YYYY-MM'. Pure.
+ * paired one to one, the same kind first. When both sides still have overtime
+ * after that, none of those lines is saved: one typed total can stand for
+ * several lines, and the draft tells both totals. Stored on-call pay stands for
+ * on-call lines only, and a line the yearly on-call pay covers is left out of
+ * the total of the rest. Returns [] when `month` is not 'YYYY-MM'. Pure.
  */
 export function payslipOvertimeDrafts(
   slip: { month: string; payDate: string | null; employer: string; overtime: readonly PayslipOvertime[] },
@@ -37,8 +39,11 @@ export function payslipOvertimeDrafts(
   // Another job's overtime says nothing about this slip's.
   let pool = existing.filter((o) => typeof o.date === 'string' && o.date.startsWith(`${slip.month}-`)
     && (!o.jobId || !jobId || o.jobId === jobId));
+  const isOnCall = (r: { kind?: string }) => r.kind === 'onCall';
+  for (const d of drafts) pool = pairAmount(d, pool, (o) => isOnCall(o) === isOnCall(d));
   for (const d of drafts) pool = pairAmount(d, pool);
-  matchMonthTotal(drafts, pool);
+  matchMonthTotal(drafts.filter(isOnCall), pool.filter(isOnCall));
+  matchMonthTotal(drafts.filter((d) => !d.covered), pool.filter((o) => !isOnCall(o)));
   return drafts;
 }
 
@@ -47,10 +52,10 @@ export function payslipOvertimeDrafts(
  * `hours` on a stored row are hours worked, and the Salary page divides pay by
  * them. Being on call is not work, so an on-call line is saved with 0 hours (as
  * the job's yearly on-call pay adds none); `notes` keeps what the slip said.
- * Not in the budget income: the slip's net pay, set for the month, holds it.
+ * Work on a call-out is overtime. Not in the budget income: the slip's net pay, set for the month, holds it.
  */
 export function overtimeEntryOf(d: PayslipOvertimeDraft, notes: string): Omit<OvertimeEntry, 'id'> | null {
   const hours = d.kind === 'onCall' ? 0 : d.hours;
   if (hours == null || !Number.isFinite(hours) || hours < 0 || !Number.isFinite(d.amount) || d.amount <= 0) return null;
-  return { date: d.date, hours, amount: d.amount, jobId: d.jobId ?? undefined, includeInBudget: false, notes };
+  return { date: d.date, hours, amount: d.amount, ...(d.kind === 'onCall' ? { kind: 'onCall' as const } : {}), jobId: d.jobId ?? undefined, includeInBudget: false, notes };
 }

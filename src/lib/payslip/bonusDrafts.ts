@@ -1,5 +1,6 @@
 import type { BonusEntry, BonusType, JobEntry } from '../../context/FinanceContext';
 import type { PayslipBonus } from './types';
+import { addMonthsKey } from '../date';
 import { guessBonusType } from './bonusType';
 
 /** How a payslip line compares with the rows already stored in its month. */
@@ -26,20 +27,31 @@ export interface PayslipBonusDraft extends MonthMatch {
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
+/** How many months after a job's end its employer may still pay the last of it. */
+const FINAL_PAY_MONTHS = 3;
+
 /**
- * The job a payslip's bonus belongs to: the one job active in `month`, or,
- * when several are (a job change month), the one whose employer name and the
- * slip's employer name contain each other. Null when none fits.
+ * The job a payslip's pay belongs to: the active job in `month` whose employer
+ * name and the slip's contain each other. When no active one does, a job of
+ * that employer that ended at most `FINAL_PAY_MONTHS` before (a final payout).
+ * With no name to go by, the one active job, or null when there are several.
  */
 export function jobFor(month: string, employer: string, jobs: readonly JobEntry[]): string | null {
   const active = jobs.filter((j) => j.startDate <= month && (j.endDate == null || j.endDate >= month));
-  if (active.length === 1) return active[0].id;
   const slip = norm(employer);
-  const named = slip ? active.filter((j) => {
+  const sameEmployer = (j: JobEntry) => {
     const name = norm(j.employer);
-    return name !== '' && (slip.includes(name) || name.includes(slip));
-  }) : [];
-  return named.length === 1 ? named[0].id : null;
+    return slip !== '' && name !== '' && (slip.includes(name) || name.includes(slip));
+  };
+  const named = active.filter(sameEmployer);
+  if (named.length === 1) return named[0].id;
+  if (named.length === 0) {
+    const ended = jobs
+      .filter((j) => j.endDate != null && j.endDate < month && j.endDate >= addMonthsKey(month, -FINAL_PAY_MONTHS) && sameEmployer(j))
+      .sort((a, b) => b.endDate!.localeCompare(a.endDate!));
+    if (ended.length > 0) return ended[0].id;
+  }
+  return active.length === 1 ? active[0].id : null;
 }
 
 /**

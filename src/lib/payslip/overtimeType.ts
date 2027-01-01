@@ -1,9 +1,12 @@
 import { isBonusLine } from './bonusType';
 import type { PayslipOvertime } from './types';
 
-/** Lines that name overtime or on-call but are not pay for it: holiday pay, deductions, time off, meals, fixed pay. */
-const NOT_PAY = /feriepeng|holiday pay|trekk|deduct|avspaser|time off|overtidsm[aå]|måltid|meal|diett|\bfast|\bfixed/i;
-const ON_CALL = /\bon[- ]?call|stand-?by|beredskap|(?:\b|hjemme|bak)vakt(?!mester)/i;
+/**
+ * Lines that name overtime or on-call but are not pay for it: holiday pay,
+ * deductions, time off, meals, fixed pay («Fast vakttillegg», not «Overtid fastlønnede»).
+ */
+const NOT_PAY = /feriepeng|holiday pay|trekk|deduct|avspaser|time off|overtidsm[aå]|måltid|meal|diett|\bfast(?!\s*ansat|l[øo]nn(?:ede|et)|l[øo]nte)|\bfixed/i;
+const ON_CALL = /\bon[- ]?call|stand-?by|beredskap|vakt(?!mester)/i;
 /** Words for work done during an on-call period, in an on-call line. */
 const CALL_OUT = /utrykning|tilkall|call-?outs?\b|\bservice\b|\baktiv|\bactive/i;
 

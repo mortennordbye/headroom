@@ -1252,6 +1252,23 @@ const cases: {
     assertChange: (b) => expect(b.overtime?.at(-1)).toEqual({ id: 'ot-new', date: '2026-07-31', hours: 5, amount: 2500, includeInBudget: true }),
   },
   {
+    name: 'edit_income create overtime as on-call pay',
+    touched: ['overtime'],
+    mutate: (b) => addOvertime(b, { id: 'ot-new', date: '2026-07-31', hours: 0, amount: 6000, kind: 'onCall' }),
+    assertChange: (b) => expect(b.overtime?.at(-1)).toEqual({ id: 'ot-new', date: '2026-07-31', hours: 0, amount: 6000, kind: 'onCall' }),
+  },
+  {
+    name: 'edit_income update overtime to on-call and back (null clears the kind, other edits keep it)',
+    touched: ['overtime'],
+    mutate: (b) => {
+      const changes = updateOvertime(b, { id: 'ot1', kind: 'onCall' });
+      updateOvertime(b, { id: 'ot1', hours: 0 });
+      expect(b.overtime?.[0]).toMatchObject({ kind: 'onCall', hours: 0 });
+      return [...changes, ...updateOvertime(b, { id: 'ot1', kind: null })];
+    },
+    assertChange: (b) => expect(b.overtime?.[0]).not.toHaveProperty('kind'),
+  },
+  {
     name: 'edit_income update overtime (includeInBudget false is stored as absent)',
     touched: ['overtime'],
     mutate: (b) => updateOvertime(b, { id: 'ot1', hours: 12, includeInBudget: false }),

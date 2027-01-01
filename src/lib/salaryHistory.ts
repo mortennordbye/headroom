@@ -119,7 +119,7 @@ export function salaryYoyByYear(series: SalaryMonthPoint[]): SalaryYoyRow[] {
 
 export interface CompYearRow { year: number; base: number; onCall: number; bonus: number; commission: number; overtime: number; total: number }
 
-/** Gross pay per calendar year: base and on-call of every job paid each month, plus every bonus, commission and overtime row. */
+/** Gross pay per calendar year: base and on-call of every job paid each month, plus every bonus, commission and overtime row (an on-call row under on-call). */
 export function compByYear(series: SalaryMonthPoint[], bonuses: BonusEntry[], overtime: OvertimeEntry[]): CompYearRow[] {
   type Row = Omit<CompYearRow, 'total'>;
   const map = new Map<number, Row>();
@@ -135,7 +135,7 @@ export function compByYear(series: SalaryMonthPoint[], bonuses: BonusEntry[], ov
     });
   });
   bonuses.forEach(b => { ensure(yearOf(b.date))[b.type === 'commission' ? 'commission' : 'bonus'] += b.amount; });
-  overtime.forEach(o => { ensure(yearOf(o.date)).overtime += o.amount; });
+  overtime.forEach(o => { ensure(yearOf(o.date))[o.kind === 'onCall' ? 'onCall' : 'overtime'] += o.amount; });
   return Array.from(map.values())
     .sort((a, b) => a.year - b.year)
     .map(r => ({ ...r, total: r.base + r.onCall + r.bonus + r.commission + r.overtime }));
