@@ -132,6 +132,8 @@ const DashboardPage: React.FC = () => {
   const { fmtPct, fmtSignedPct } = usePct();
   const fmtRatio = (v: number) => v.toLocaleString(intlLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+  const exampleTag = examples.inFigures ? ` · ${t.exampleNumbers.figureTag}` : undefined;
+
   // ─── Derived numbers ───
   // Budget Health composition: each legend item pairs a kr value with its share
   // of the SAME denominator (this month's income), unclamped — an overspent
@@ -143,11 +145,11 @@ const DashboardPage: React.FC = () => {
   // 31 741 under the very same label. It is the whole planned saving, also the
   // part no transfer is set up for yet, so what remains is `left.left`, the one
   // "left to spend" figure. The four segments sum to income. When the
-  // fixed costs and saving are more than the income, what remains is below zero,
-  // a line gives the reason, and the bar shows the parts next to each other. The plan's
-  // own loan paydowns are saving too (see planPaydownTotal). The spend leaves out
+  // fixed costs and saving are more than the income, what remains is below zero
+  // (0 in a month with no purchase to count from), a line gives the reason, and
+  // the bar shows the parts next to each other. The plan's own loan paydowns are
+  // saving too (see planPaydownTotal). The spend leaves out
   // what a fixed expense already covers (its envelope).
-  const exampleTag = examples.inFigures ? ` · ${t.exampleNumbers.figureTag}` : undefined;
   const budgetFixed = Math.max(0, totalFixedExpenses - savingsContributions - planPaydown);
   const budgetSaving = plannedMonthlySaving + planPaydown;
   const budgetUsedPctRaw = effectiveIncome > 0 ? (budgetFixed / effectiveIncome) * 100 : 0;
