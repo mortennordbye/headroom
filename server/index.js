@@ -917,7 +917,7 @@ app.post('/api/history/:rev/undo', requireAppHeader, (req, res) => {
   res.json({ ok: true, rev, undid: row.rev, keys: change.keys, skipped: result.skipped });
 });
 
-// In-app restore from a SQLite backup file (what `make backup` copies out), so
+// In-app restore from a SQLite backup file (what `just backup` copies out), so
 // recovery doesn't need a terminal. This only EXTRACTS the JSON blob from the
 // uploaded DB and returns it — it never writes the live data. The client feeds
 // the returned blob into the normal import preview → confirm flow (which takes a

@@ -278,7 +278,7 @@ export default function SettingsPage() {
     reader.readAsText(file);
   };
 
-  // Restore from a SQLite backup file (`make backup` output). The server only
+  // Restore from a SQLite backup file (`just backup` output). The server only
   // extracts the JSON blob from it; the extracted data then flows through the
   // same preview → selective-restore → confirm path as a JSON import.
   const processRestoreFile = async (file: File) => {
@@ -954,7 +954,7 @@ export default function SettingsPage() {
                     </div>
                   </label>
 
-                  {/* Restore from a raw SQLite backup (make backup) without a terminal.
+                  {/* Restore from a raw SQLite backup (just backup) without a terminal.
                       Hidden on a public demo: it posts to /api/restore, which a demo
                       instance refuses, and it's about the owner's deployment anyway.
                       Export and JSON import above stay — both are client-side. */}

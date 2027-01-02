@@ -1362,7 +1362,7 @@ export const translations = {
       aiAccessSection: {
         title: 'Koble til en AI-assistent',
         desc: 'Headroom har en lokal MCP-server som lar en AI-assistent lese økonomien din, regne ut innsikt og gjøre trygge endringer. Tallene er de samme som appen bruker, og hver endring går gjennom de samme kontrollene som når du redigerer selv. Alt som snakker MCP over en lokal server kan koble seg til — Claude, Cursor, OpenAI Codex, Gemini CLI / Antigravity med flere.',
-        prereq: 'Krever at appen kjører (make up), at Node/npx er installert, og at dette repoet ligger på samme maskin. Serveren kjører lokalt over stdio — ingenting eksponeres på nettet.',
+        prereq: 'Krever at appen kjører (just up), at Node/npx er installert, og at dette repoet ligger på samme maskin. Serveren kjører lokalt over stdio — ingenting eksponeres på nettet.',
         configLocation: {
           claudeDesktop: 'Legg til dette i claude_desktop_config.json (bruk absolutt sti — Claude Desktop kjører ikke fra repoet):',
           claudeCode: 'Legg til dette i .mcp.json i rota av repoet, eller kjør claude mcp add:',
@@ -1370,7 +1370,7 @@ export const translations = {
           codex: 'OpenAI Codex-CLI (driver ChatGPTs kodeagent): legg til dette i ~/.codex/config.toml, eller kjør codex mcp add:',
           geminiCli: 'Gemini CLI: legg til dette i ~/.gemini/settings.json. Antigravity bruker samme oppsett i sin MCP-konfigurasjon.',
         },
-        claudeCodeShortcut: 'Snarvei: kjør make mcp-install for å registrere serveren med Claude Code automatisk.',
+        claudeCodeShortcut: 'Snarvei: kjør just mcp-install for å registrere serveren med Claude Code automatisk.',
         copy: 'Kopier',
         copied: 'Kopiert',
         docsLink: 'Se hele oppsettsguiden (mcp/README.md)',
@@ -5484,7 +5484,7 @@ export const translations = {
       aiAccessSection: {
         title: 'Connect an AI assistant',
         desc: 'Headroom ships a local MCP server that lets an AI assistant read your finances, compute insights, and make guarded changes. The numbers match the app, and every change goes through the same checks as when you edit things yourself. Anything that speaks MCP over a local server can connect — Claude, Cursor, OpenAI Codex, Gemini CLI / Antigravity, and more.',
-        prereq: 'Requires the app running (make up), Node/npx installed, and this repo present on the same machine. The server runs locally over stdio — nothing is exposed to the network.',
+        prereq: 'Requires the app running (just up), Node/npx installed, and this repo present on the same machine. The server runs locally over stdio — nothing is exposed to the network.',
         configLocation: {
           claudeDesktop: 'Add this to claude_desktop_config.json (use an absolute path — Claude Desktop does not run from the repo):',
           claudeCode: 'Add this to .mcp.json in the repo root, or run claude mcp add:',
@@ -5492,7 +5492,7 @@ export const translations = {
           codex: 'OpenAI Codex CLI (powers ChatGPT’s coding agent): add this to ~/.codex/config.toml, or run codex mcp add:',
           geminiCli: 'Gemini CLI: add this to ~/.gemini/settings.json. Antigravity uses the same shape in its MCP config.',
         },
-        claudeCodeShortcut: 'Shortcut: run make mcp-install to register the server with Claude Code automatically.',
+        claudeCodeShortcut: 'Shortcut: run just mcp-install to register the server with Claude Code automatically.',
         copy: 'Copy',
         copied: 'Copied',
         docsLink: 'See the full setup guide (mcp/README.md)',

@@ -97,15 +97,15 @@ These guidelines are working if: fewer unnecessary changes in diffs, fewer rewri
 **Docker-first.** The app is normally run and tested in Docker, not local Vite:
 
 ```bash
-make build     # build image + start (rebuilds if running) → http://localhost:8080
-make up        # start without rebuilding
-make down      # stop
-make restart   # restart without rebuilding
-make seed      # seed the volume with demo data (idempotent)
-make backup    # copy the SQLite DB out to ./backups/
+just build     # build image + start (rebuilds if running) → http://localhost:8080
+just up        # start without rebuilding
+just down      # stop
+just restart   # restart without rebuilding
+just seed      # seed the volume with demo data (idempotent)
+just backup    # copy the SQLite DB out to ./backups/
 ```
 
-> **Service-worker cache gotcha:** the PWA precaches the app shell. After `make build`, a browser with the app open serves the *old* cached version until the "new version" prompt is accepted (or the SW is cleared / hard-reloaded). If a UI change "doesn't show up", it's almost always this — accept the update prompt or clear the SW, don't assume the build failed.
+> **Service-worker cache gotcha:** the PWA precaches the app shell. After `just build`, a browser with the app open serves the *old* cached version until the "new version" prompt is accepted (or the SW is cleared / hard-reloaded). If a UI change "doesn't show up", it's almost always this — accept the update prompt or clear the SW, don't assume the build failed.
 
 A pure-local path also exists (see README "Local development"): `node server/index.js` + `npm run dev` (Vite proxies `/api` → `:3001`).
 
@@ -119,7 +119,7 @@ Run, and make pass:
 npx tsc -b && npx tsc -p mcp/tsconfig.json --noEmit && npm run lint && npm test
 ```
 
-For changes with runtime UI surface, also `make build` and smoke-test the affected page in the browser (0 console errors). Remember the SW cache gotcha above when verifying UI changes.
+For changes with runtime UI surface, also `just build` and smoke-test the affected page in the browser (0 console errors). Remember the SW cache gotcha above when verifying UI changes.
 
 ## Security baseline
 

@@ -53,7 +53,7 @@ Use absolute paths (Desktop does not run from the repo):
 }
 ```
 
-Start the app first (`make up`), then start/restart the client.
+Start the app first (`just up`), then start/restart the client.
 
 ## HTTP transport (for remote / web clients)
 
