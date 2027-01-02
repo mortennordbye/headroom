@@ -28,6 +28,7 @@ import { withTotalBand, BAND_DELTA_PP } from '../lib/scenarioBands';
 import { calcDebtBalanceByYear, withLinkedPayments } from '../lib/debt';
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
 import { essentialMonthlyExpenses } from '../lib/fixedExpenseTotals';
+import { budgetBar } from '../lib/budgetBar';
 import { bufferSplit } from '../lib/bufferEarmarks';
 import { bufferBandFor } from '../lib/profile';
 import { incomeChangeBuffer, retirementYearOf } from '../lib/riskAdvice';
@@ -68,6 +69,8 @@ const BufferBuilderDialog = lazy(() => import('../components/BufferBuilderDialog
 const PROJECTED_INCOME_GROWTH = 1.02;
 // Target reference line on the income sparkline, drawn at 85% of the tallest bar.
 const INCOME_TARGET_SHARE = 0.85;
+/** The day of the month from which the spending pace is shown. */
+const PACE_FROM_DAY = 7;
 
 const DashboardPage: React.FC = () => {
   const {
@@ -156,12 +159,8 @@ const DashboardPage: React.FC = () => {
   const savingPctRaw = effectiveIncome > 0 ? (budgetSaving / effectiveIncome) * 100 : 0;
   const spentPctRaw = effectiveIncome > 0 ? (currentMonthSpending / effectiveIncome) * 100 : 0;
   const remainingPctRaw = effectiveIncome > 0 ? (left.left / effectiveIncome) * 100 : 0;
-  const barTotal = left.reason ? budgetFixed + budgetSaving + currentMonthSpending : effectiveIncome;
-  const barPct = (amount: number) => (barTotal > 0 ? (amount / barTotal) * 100 : 0);
-  const budgetUsedPct = Math.min(100, barPct(budgetFixed));
-  const savingPct = Math.min(100 - budgetUsedPct, barPct(budgetSaving));
-  const spentPct = Math.min(100 - budgetUsedPct - savingPct, barPct(currentMonthSpending));
-  const availablePct = barTotal > 0 ? Math.max(0, 100 - budgetUsedPct - savingPct - spentPct) : 0;
+  const overspent = left.over && left.spent > 0;
+  const bar = budgetBar({ income: effectiveIncome, fixed: budgetFixed, saving: budgetSaving, spent: currentMonthSpending, left: left.left });
   const incomeDiff = incomeDiffPct(effectiveIncome, averageIncome);
   const spendingDelta = prevMonthSpending > 0 ? ((currentMonthSpending - prevMonthSpending) / prevMonthSpending) * 100 : null;
 
@@ -386,6 +385,9 @@ const DashboardPage: React.FC = () => {
     ? Math.round((burnRate.actual[burnRate.actual.length - 1] / Math.max(1, burnRate.ideal)) * burnRate.target - burnRate.target)
     : 0;
 
+  // A pace from the first days of a month says nothing: one purchase would count for every day.
+  const showPace = overshoot > 0 && burnRate.todayIdx + 1 >= PACE_FROM_DAY;
+
   // ─── Narrative subtitle (auto-generated insight) ───
   const subtitle = useMemo(() => {
     const parts: string[] = [];
@@ -403,20 +405,23 @@ const DashboardPage: React.FC = () => {
   return (
     <div className="space-y-6 md:space-y-7">
       {/* Hero header */}
-      <header className="max-w-4xl">
-        <div className="text-[12px] uppercase tracking-[0.16em] font-semibold mb-3" style={{ color: 'var(--accent)' }}>
-          {profile.name ? `${t.dashboardPage.goodAfternoon}, ${profile.name}` : t.dashboardPage.goodAfternoon}
-        </div>
-        <h1 className="font-serif text-4xl md:text-6xl font-medium leading-[1.05] tracking-[-0.01em]">
-          <>{t.dashboardPage.heroA} <em className="italic" style={{ color: 'var(--brass)' }}>headroom</em>.<br className="hidden md:inline" /> {t.dashboardPage.heroB}</>
-        </h1>
-        <p className="mt-4 text-[15px] leading-[1.55] max-w-2xl" style={{ color: 'var(--text-2)' }}>
-          {subtitle}
-        </p>
-      </header>
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+        <header className="max-w-4xl">
+          <div className="text-[12px] uppercase tracking-[0.16em] font-semibold mb-2" style={{ color: 'var(--accent)' }}>
+            {profile.name ? `${t.dashboardPage.goodAfternoon}, ${profile.name}` : t.dashboardPage.goodAfternoon}
+          </div>
+          <h1 className="font-serif text-3xl md:text-[42px] font-medium leading-[1.05] tracking-[-0.01em]">
+            {overspent ? t.dashboardPage.heroOverA : t.dashboardPage.heroA}{' '}
+            <em className="italic" style={{ color: 'var(--brass)' }}>{overspent ? t.dashboardPage.heroOverEm : 'headroom'}</em>. {t.dashboardPage.heroB}
+          </h1>
+          <p className="mt-2 text-[15px] leading-[1.55]" style={{ color: 'var(--text-2)' }}>
+            {subtitle}
+          </p>
+        </header>
 
-      {/* History highlights — glanceable payoff from the accumulated snapshots */}
-      <HistoryInsights />
+        {/* History highlights — glanceable payoff from the accumulated snapshots */}
+        <HistoryInsights />
+      </div>
 
       {/* One message at a time: the example numbers first. */}
       <ExampleNumbersNotice />
@@ -476,7 +481,7 @@ const DashboardPage: React.FC = () => {
 
           <div data-selectable className="mt-4">
             <FitText
-              className="font-mono font-medium tracking-[-0.03em] leading-none"
+              className="font-semibold tracking-[-0.03em] leading-none"
               style={{
                 fontSize: 'clamp(40px, 5.5vw, 60px)',
                 color: 'var(--text-1)',
@@ -581,7 +586,9 @@ const DashboardPage: React.FC = () => {
                 <span><span className="inline-block w-2 h-0.5 mr-1.5 align-middle" style={{ background: 'var(--accent)' }} /> {t.dashboardPage.actual}</span>
                 <span><span className="inline-block w-2 h-px mr-1.5 align-middle border-t border-dashed" style={{ borderColor: 'var(--text-3)' }} /> {t.dashboardPage.idealPace}</span>
               </div>
-              {left.kind === 'now' && overshoot > 0 && (
+              {overspent ? (
+                <DeltaChip tone="negative" size="sm">{t.dashboardPage.overPlan.replace('{amount}', formatCurrency(-left.left))}</DeltaChip>
+              ) : left.kind === 'now' && showPace && (
                 <DeltaChip tone="warning" size="sm">{t.dashboardPage.paceOver.replace('{amount}', formatCurrency(Math.round(overshoot)))}</DeltaChip>
               )}
             </div>
@@ -590,13 +597,13 @@ const DashboardPage: React.FC = () => {
               total={burnRate.total}
               targetTotal={burnRate.target}
               todayIdx={burnRate.todayIdx}
-              overshootValue={overshoot}
+              overshootValue={showPace ? overshoot : 0}
               dayWord={t.dashboardPage.day}
             />
             <div className="mt-1 flex justify-between text-[10px]" style={{ color: 'var(--text-3)' }}>
               <span>{t.dashboardPage.dayOne}</span>
               {left.kind === 'now' && <span style={{ color: 'var(--accent)' }}>{t.today} · {burnRate.todayIdx + 1}</span>}
-              <span style={{ color: overshoot > 0 ? 'var(--warning)' : 'var(--text-3)' }}>{t.dashboardPage.day} {burnRate.total}</span>
+              <span style={{ color: showPace ? 'var(--warning)' : 'var(--text-3)' }}>{t.dashboardPage.day} {burnRate.total}</span>
             </div>
           </div>
         </Card>
@@ -628,14 +635,15 @@ const DashboardPage: React.FC = () => {
           </div>
 
           <div
-            className="mt-5 flex h-3 rounded-[4px] overflow-hidden"
+            className="relative mt-5 flex h-3 rounded-[4px] overflow-hidden"
             style={{ background: 'var(--bg-elev)' }}
             aria-label={t.budgetComposition}
           >
-            {budgetUsedPct > 0 && <div style={{ width: `${budgetUsedPct}%`, background: 'var(--teal)' }} />}
-            {savingPct > 0 && <div style={{ width: `${savingPct}%`, background: 'var(--brass)' }} />}
-            {spentPct > 0 && <div style={{ width: `${spentPct}%`, background: 'var(--slate)' }} />}
-            {availablePct > 0 && <div style={{ width: `${availablePct}%`, background: 'var(--positive)' }} />}
+            {bar.fixed > 0 && <div style={{ width: `${bar.fixed}%`, background: 'var(--teal)' }} />}
+            {bar.saving > 0 && <div style={{ width: `${bar.saving}%`, background: 'var(--brass)' }} />}
+            {bar.spent > 0 && <div style={{ width: `${bar.spent}%`, background: 'var(--slate)' }} />}
+            {bar.available > 0 && <div style={{ width: `${bar.available}%`, background: 'var(--positive)' }} />}
+            {bar.over && <div className="absolute inset-y-0" style={{ left: `${bar.over.start}%`, width: `${bar.over.width}%`, background: 'var(--rust)' }} />}
           </div>
           {left.reason && <div className="mt-2 text-[13px]" style={{ color: 'var(--negative)' }}>{left.reason}</div>}
 
@@ -646,7 +654,7 @@ const DashboardPage: React.FC = () => {
             )}
             <LegendItem dot="var(--slate)" name={t.monthSpent} value={formatCurrency(currentMonthSpending)} pct={fmtPct(spentPctRaw, 1)} />
             <LegendItem
-              dot="var(--positive)"
+              dot={left.over ? 'var(--rust)' : 'var(--positive)'}
               name={left.label}
               value={formatCurrency(left.left)}
               pct={fmtPct(remainingPctRaw, 1)}
@@ -684,7 +692,7 @@ const DashboardPage: React.FC = () => {
                       return (
                         <div
                           key={i}
-                          className="flex items-center justify-center font-mono text-[10px]"
+                          className="flex items-center justify-center text-[10px]"
                           style={{ width: `${pct}%`, background: r.color, color: textOnFill(r.color) }}
                           title={r.label}
                         >
@@ -707,7 +715,7 @@ const DashboardPage: React.FC = () => {
                       <span className="inline-block w-2 h-2 rounded-[2px]" style={{ background: row.color }} />
                       <span className="truncate" style={{ color: 'var(--text-1)' }}>{row.label}</span>
                       <span className="text-[10px] tabular-nums" style={{ color: 'var(--text-3)' }}>{fmtPct(pct, 0)}</span>
-                      <span className="font-mono font-medium tabular-nums">{formatCurrency(Math.round(row.value))}</span>
+                      <span className="font-medium tabular-nums">{formatCurrency(Math.round(row.value))}</span>
                     </div>
                   );
                 })}

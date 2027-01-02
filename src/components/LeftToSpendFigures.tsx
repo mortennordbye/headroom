@@ -24,7 +24,7 @@ export function LeftToSpendFigures({ left, figures, valueClassName, tag }: {
         {figure(t.leftToSpend.started, figures.value, 'var(--text-3)')}
         {figure(figures.leftLabel, left.value, left.over ? 'var(--negative)' : 'var(--text-1)')}
       </div>
-      {figures.leftPct !== null && <ProgressBar pct={figures.leftPct} color="var(--accent)" trackColor="var(--border)" heightClass="h-1.5" className="mt-4" />}
+      {figures.leftPct !== null && <ProgressBar pct={left.over ? 100 : figures.leftPct} color={left.over ? 'var(--rust)' : 'var(--accent)'} trackColor="var(--border)" heightClass="h-1.5" className="mt-4" />}
       <div className="text-[13px] mt-3" style={{ color: 'var(--text-2)' }}>
         {left.sub}{tag}
         {figures.note && <div>{figures.note}</div>}

@@ -93,7 +93,7 @@ export default function BalanceCheckCard() {
                       <ProvenanceBadge staleMonths={b.monthsOld} />
                     </span>
                     <span className="flex items-center gap-2 shrink-0">
-                      <span className="text-[13px] font-mono font-medium whitespace-nowrap" style={{ color: 'var(--text-1)' }}>
+                      <span className="text-[13px] font-medium whitespace-nowrap" style={{ color: 'var(--text-1)' }}>
                         {formatCurrency(b.value)}
                       </span>
                       <Button size="sm" variant="secondary" onClick={() => write(b, b.value)}>{bc.confirm}</Button>

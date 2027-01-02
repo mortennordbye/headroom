@@ -204,7 +204,7 @@ const GoalsSection: React.FC = () => {
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className="text-[12px] font-mono font-semibold tabular-nums" style={{ color: overdue ? 'var(--negative)' : 'var(--accent)' }}>
+                    <span className="text-[12px] font-semibold tabular-nums" style={{ color: overdue ? 'var(--negative)' : 'var(--accent)' }}>
                       {fmtPct(progress, 0)}
                     </span>
                     <button aria-label={`${t.edit} — ${g.name}`} onClick={() => openModal(g)} className="p-1 rounded text-[var(--text-2)] hover:text-[var(--text-1)] row-action">
@@ -216,7 +216,7 @@ const GoalsSection: React.FC = () => {
                   </div>
                 </div>
                 <ProgressBar pct={progress} square color={overdue ? 'var(--rust)' : 'var(--accent)'} />
-                <div className="flex flex-wrap justify-between gap-x-3 text-[11px] font-mono" style={{ color: 'var(--text-2)' }}>
+                <div className="flex flex-wrap justify-between gap-x-3 text-[11px]" style={{ color: 'var(--text-2)' }}>
                   <span>{formatCurrency(current)}</span>
                   <span>
                     {isComplete
