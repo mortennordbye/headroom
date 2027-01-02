@@ -463,7 +463,7 @@ The app is a thin JSON API over the single-blob store (no per-field endpoints). 
 | `GET /api/kvmpris?postnr=####&type=…` | Average m²-price + sale count for the kommune a postnummer belongs to, by dwelling type (SSB) — backs the Loan page's estimated property value. Same cache/cooldown/serve-stale shape as inflation. |
 | `GET /api/policyrate` | Norges Bank key policy rate series — backs the Loan page's compare-rate card. Same cache/cooldown/serve-stale shape as inflation. |
 | `GET /api/prices?isin=…` | Latest price per ISIN (at most 50) from Yahoo Finance, for the holdings card's estimate. Only the ISINs leave the server. The ticker is looked up once, a price is kept 1 hour, and the last price is served with `stale` when Yahoo fails. `checkedAt` is when Yahoo last answered. Unofficial endpoint: the card falls back to the imported prices. Returns no prices on a demo instance. |
-| `GET/POST/DELETE /api/bank/*` | Enable Banking transaction sync (`status`, `aspsps`, `link`, `callback`, `sync`, `backfill`, `config`, `key`, `connection/:id`) — see `scripts/enable-banking/`. A row in another currency is converted to kroner with Norges Bank's rate for its day (only currency codes and dates are sent); with no rate it is held back until a later sync. `backfill` asks for older rows once and fills in only the account fields that stored rows miss. |
+| `GET/POST/DELETE /api/bank/*` | Enable Banking transaction sync (`status`, `aspsps`, `link`, `callback`, `sync`, `backfill`, `config`, `key`, `connection/:id`) — see [`docs/bank-sync.md`](docs/bank-sync.md). A row in another currency is converted to kroner with Norges Bank's rate for its day (only currency codes and dates are sent); with no rate it is held back until a later sync. `backfill` asks for older rows once and fills in only the account fields that stored rows miss. |
 
 ## Tech stack
 
@@ -493,11 +493,12 @@ headroom
 │   ├── pages/           # One component per route (Budget, Dashboard, Assets…)
 │   ├── components/      # Shared UI (modals, charts) + ui/ primitives
 │   ├── hooks/           # Small shared hooks
-│   ├── i18n/            # Translation tables
-│   └── assets/          # Static assets
+│   └── i18n/            # Translation tables
 ├── public/              # PWA manifest and icons
 ├── desktop/             # Electron wrapper that ships server/ as a Mac/Windows app
-├── scripts/             # Enable Banking extractor (optional)
+├── mcp/                 # MCP server for AI clients
+├── docs/                # Guides (bank sync)
+├── scripts/             # Yearly update of the tax deduction tables
 └── Dockerfile
 ```
 

@@ -25,8 +25,6 @@ screenshots/
 /*.png
 /*-snapshot.md
 /*-refs.md
-AUDIT.md
-FEATURES.md
 BACKLOG.md
 # Tests are never shipped and some reach into server/ — exclude them at any depth
 # so the image build doesn't compile them (the bare `*.test.ts` only matched root).
