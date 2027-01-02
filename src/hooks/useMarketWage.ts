@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useFinance } from '../context/FinanceContext';
 import { DEFAULT_STYRK, marketWage } from '../lib/marketWage';
-import type { CompanyModel } from '../lib/companyCost';
+import type { CompanyModel } from '../lib/company/companyCost';
 
 export type MarketWageState = ReturnType<typeof useMarketWage>;
 

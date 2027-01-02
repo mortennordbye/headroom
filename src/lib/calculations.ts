@@ -2,7 +2,7 @@ import { calcWealthTax, type Region, type SpouseWealth } from './norwegianTax';
 import type { LoanData, TransitionData } from '../context/FinanceContext';
 import { loanMonths } from './loanTerm';
 import { mySaleProceeds } from './ownership';
-import { readCompaniesSummary, type CompaniesSummary } from './companies';
+import { readCompaniesSummary, type CompaniesSummary } from './company/companies';
 
 export function calcMonthlyPayment(principal: number, annualRate: number, years: number): number {
   const monthlyRate = annualRate / 100 / 12;

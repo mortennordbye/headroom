@@ -143,11 +143,11 @@ import {
   type CostLinePer,
   type CompanyLevers,
   type CompanyOwner,
-} from '../src/lib/companyCost';
-import type { StoredCashFields } from '../src/lib/companyCashFields';
-import { DEFAULT_HIRE, type CompanyHire } from '../src/lib/companyHire';
-import type { CompanyClientLoss } from '../src/lib/companyClientLoss';
-import { chooseScenario, type CompanyScenarioKey } from '../src/lib/companyScenarios';
+} from '../src/lib/company/companyCost';
+import type { StoredCashFields } from '../src/lib/company/companyCashFields';
+import { DEFAULT_HIRE, type CompanyHire } from '../src/lib/company/companyHire';
+import type { CompanyClientLoss } from '../src/lib/company/companyClientLoss';
+import { chooseScenario, type CompanyScenarioKey } from '../src/lib/company/companyScenarios';
 import {
   markQuickEdited,
   clearAccountsFit,
@@ -156,10 +156,10 @@ import {
   QUICK_DEFAULTS,
   type QuickAnswers,
   type QuickGuessKey,
-} from '../src/lib/companySetup';
+} from '../src/lib/company/companySetup';
 import type { StyrkCode } from '../src/lib/marketWage';
-import { sanitizeAccounts, type CompanyAccounts } from '../src/lib/companyAccounts';
-import { fitModelToAccounts, type CalibrateFailure } from '../src/lib/companyCalibrate';
+import { sanitizeAccounts, type CompanyAccounts } from '../src/lib/company/companyAccounts';
+import { fitModelToAccounts, type CalibrateFailure } from '../src/lib/company/companyCalibrate';
 import { translations } from '../src/i18n/translations';
 import { isValidYearMonth, isValidYearMonthDay } from '../src/lib/validators';
 import { pensionAfterJobRemoved, pensionBeforePayChange, changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';

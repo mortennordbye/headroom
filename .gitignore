@@ -52,11 +52,8 @@ npm-debug.log*
 /playwright-report/
 
 # Local screenshots from verification / design iterations are scratch and
-# ignored — except the README images, which are tracked.
-screenshots/*
-!screenshots/dashboard.png
-!screenshots/budget.png
-!screenshots/assets.png
+# ignored. The README images are tracked in docs/screenshots/.
+/screenshots/
 /*.png
 /*-snapshot.md
 /*-refs.md

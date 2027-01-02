@@ -15,18 +15,18 @@ import {
 } from '../mutations';
 import { osloMonthKey } from '../../src/lib/date';
 import { DEFAULT_STYRK, STYRK_CODES } from '../../src/lib/marketWage';
-import type { CompanyAccounts } from '../../src/lib/companyAccounts';
+import type { CompanyAccounts } from '../../src/lib/company/companyAccounts';
 import { isValidOrgnr } from '../../src/lib/validators';
-import { QUICK_GUESS_KEYS, QUICK_RESALE_MAX_PCT, type QuickGuessKey } from '../../src/lib/companySetup';
+import { QUICK_GUESS_KEYS, QUICK_RESALE_MAX_PCT, type QuickGuessKey } from '../../src/lib/company/companySetup';
 import type { SolveFor } from '../../src/lib/employerCost';
-import { CLIENT_LOSS_MAX_MONTHS } from '../../src/lib/companyClientLoss';
-import { DEFAULT_HIRE, HIRE_RANGES } from '../../src/lib/companyHire';
-import { CASH_RANGES, OPENING_YEAR_RANGE, type CompanyCashFields } from '../../src/lib/companyCashFields';
-import { SCENARIO_KEYS, type CompanyScenarioKey } from '../../src/lib/companyScenarios';
+import { CLIENT_LOSS_MAX_MONTHS } from '../../src/lib/company/companyClientLoss';
+import { DEFAULT_HIRE, HIRE_RANGES } from '../../src/lib/company/companyHire';
+import { CASH_RANGES, OPENING_YEAR_RANGE, type CompanyCashFields } from '../../src/lib/company/companyCashFields';
+import { SCENARIO_KEYS, type CompanyScenarioKey } from '../../src/lib/company/companyScenarios';
 import {
   LEVER_RANGES, BONUS_POOL_MAX_PCT, TARGET_MARGIN_RANGE, RESALE_MARKUP_MAX_PCT, DEFAULT_RESALE_MARKUP_PCT, MAX_OWNERS, MAX_MARKET_FIGURES, COMPANY_KR_MAX,
   type CompanyGroup, type CompanyGroupKind, type CompanyPayType, type CommissionCovers, type CostLinePer,
-} from '../../src/lib/companyCost';
+} from '../../src/lib/company/companyCost';
 import { action, deleteKind, recordId, recordKind, view, type Area } from './types';
 
 const kr = z.number().min(0);

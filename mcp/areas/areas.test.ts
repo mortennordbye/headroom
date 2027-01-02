@@ -20,8 +20,8 @@ import { BANK_ACCOUNT_KEY, BANK_CONNECTION_ID, GOLDEN_NOW, startData } from '../
 import { TASKS, type Call } from '../eval/tasks';
 import { companyContext } from '../derive';
 import { createPlanTransfers, setupCompanyQuick } from '../mutations';
-import { calcCompany, NEUTRAL_LEVERS, sanitizeCompanyModel } from '../../src/lib/companyCost';
-import { buildModelFromAnswers, QUICK_DEFAULTS } from '../../src/lib/companySetup';
+import { calcCompany, NEUTRAL_LEVERS, sanitizeCompanyModel } from '../../src/lib/company/companyCost';
+import { buildModelFromAnswers, QUICK_DEFAULTS } from '../../src/lib/company/companySetup';
 
 let blob: ExportPayload = structuredClone(fullFixture());
 let marketOn = false;

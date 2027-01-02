@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { DEFAULT_BILLING_CONFIG, DEFAULT_EMPLOYER_COST_CONFIG } from '../lib/employerCost';
-import { DEFAULT_COMPANY_MODEL } from '../lib/companyCost';
+import { DEFAULT_COMPANY_MODEL } from '../lib/company/companyCost';
 import { DEFAULT_PENSION } from '../lib/appDefaults';
 import { translations } from '../i18n/translations';
 
