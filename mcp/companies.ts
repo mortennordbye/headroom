@@ -1,6 +1,6 @@
 // Companies the user owns (Formue → Selskaper) for the MCP tools: a read view
 // and pure write builders. Every write goes through the app's own helpers and
-// sanitizer (src/lib/companies.ts) and refreshes assets.companies, the summary
+// sanitizer (src/lib/company/companies.ts) and refreshes assets.companies, the summary
 // net worth and the balance snapshots read, as the app does on each change.
 
 import type { ExportPayload } from '../src/context/FinanceContext';
@@ -9,14 +9,14 @@ import {
   sanitizeCompanies, summarizeCompanies, directHoldings, ownersOf, ownedPct, overOwned, possibleOwners,
   setOwnership, removeOwnership, updateCompany, removeBox, withCompaniesSummary,
   type CompaniesState, type Company, type CompanyForm, type CompanyHours, type CompanyRole,
-} from '../src/lib/companies';
-import { hoursIncomes, takesHours } from '../src/lib/companyHours';
+} from '../src/lib/company/companies';
+import { hoursIncomes, takesHours } from '../src/lib/company/companyHours';
 import { AGA_DEFAULT_PCT, FERIEPENGER_DEFAULT_PCT } from '../src/lib/employerCost';
 import { osloMonthKey } from '../src/lib/date';
 import { grossAnnualIncome } from './derive';
 import { wealthTaxParams } from '../src/lib/norwegianTax';
-import { planState, setPlanState, addPlanFromNow, renamePlan, removePlan, structureFigures, type HoursRates } from '../src/lib/companyPlans';
-import { dividendPlan, THREE_PCT_RULE, GROUP_OWNERSHIP_PCT } from '../src/lib/companyDividends';
+import { planState, setPlanState, addPlanFromNow, renamePlan, removePlan, structureFigures, type HoursRates } from '../src/lib/company/companyPlans';
+import { dividendPlan, THREE_PCT_RULE, GROUP_OWNERSHIP_PCT } from '../src/lib/company/companyDividends';
 import { corporateTaxPct, personalDividendTaxPct } from '../src/lib/norwegianCalendar';
 import { isValidOrgnr } from '../src/lib/validators';
 import { diff, type FieldChange } from './util';

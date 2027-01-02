@@ -3,9 +3,9 @@ import { billDue, periodClose, syncCardBalances } from './cardBills';
 import { excludedTransferIds } from './transferRules';
 import { computeEquityBreakdown } from './equity';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
-import { DEFAULT_COMPANY_MODEL } from './companyCost';
+import { DEFAULT_COMPANY_MODEL } from './company/companyCost';
 import type { HoldingsState } from './holdings/model';
-import { summarizeCompanies, type CompaniesState } from './companies';
+import { summarizeCompanies, type CompaniesState } from './company/companies';
 import type { AccountFlows, FlowRow } from './holdings/flows';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from './secondHome';
 

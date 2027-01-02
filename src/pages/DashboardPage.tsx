@@ -52,7 +52,7 @@ import { ExampleNumbersNotice } from '../components/ExampleNumbersNotice';
 import { lastNMonthKeys, currentMonthKey } from '../lib/date';
 import { taxYearNow } from '../lib/norwegianTax';
 import { sumSavings } from '../lib/equity';
-import { readCompaniesSummary } from '../lib/companies';
+import { readCompaniesSummary } from '../lib/company/companies';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../lib/ownership';
 import { foreignWealthByYear } from '../lib/foreignPension';
 import { incomeDiffPct } from '../lib/income';

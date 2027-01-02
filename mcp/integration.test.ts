@@ -18,8 +18,8 @@ import { freePort } from './freePort';
 import { runMonthlyWork } from './monthlyWork';
 import { addMonthsKey, osloMonthKey } from '../src/lib/date';
 import { companyContext } from './derive';
-import { calcCompany, NEUTRAL_LEVERS } from '../src/lib/companyCost';
-import { buildModelFromAnswers } from '../src/lib/companySetup';
+import { calcCompany, NEUTRAL_LEVERS } from '../src/lib/company/companyCost';
+import { buildModelFromAnswers } from '../src/lib/company/companySetup';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 

@@ -14,8 +14,8 @@ import type {
 } from '../src/context/FinanceContext';
 import { historyOf } from './historyFill';
 import { computeEquityBreakdown, sumSavings } from '../src/lib/equity';
-import { sanitizeCompanies } from '../src/lib/companies';
-import { dividendNetByMonth, forecastDividends } from '../src/lib/companyDividends';
+import { sanitizeCompanies } from '../src/lib/company/companies';
+import { dividendNetByMonth, forecastDividends } from '../src/lib/company/companyDividends';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../src/lib/ownership';
 import { monthlyPaydownPrincipal } from '../src/lib/automation';
 import { buildAutomationState } from '../src/lib/automationPlan';
@@ -130,16 +130,16 @@ import {
   type CompanyContext,
   type CompanyLevers,
   type CompanyModel,
-} from '../src/lib/companyCost';
-import { cashDueDates, cashFieldsOf, companyCash, openingOfOtherYear, VAT_COST_SHARE_PCT } from '../src/lib/companyCash';
-import { CASH_KEYS } from '../src/lib/companyCashFields';
-import { DEFAULT_CLIENT_LOSS } from '../src/lib/companyClientLoss';
-import { hireInUse, hireProblem } from '../src/lib/companyHire';
-import { companyHireResult } from '../src/lib/companyHireResult';
-import { activeScenario, companyScenarios, type CompanyScenarioKey } from '../src/lib/companyScenarios';
-import { companyRanges, rangesUnavailable } from '../src/lib/companyRanges';
-import { companyFlow, guessGuide, payComparison, revenueEquation } from '../src/lib/companyFlow';
-import { accountsStatus } from '../src/lib/companyCalibrate';
+} from '../src/lib/company/companyCost';
+import { cashDueDates, cashFieldsOf, companyCash, openingOfOtherYear, VAT_COST_SHARE_PCT } from '../src/lib/company/companyCash';
+import { CASH_KEYS } from '../src/lib/company/companyCashFields';
+import { DEFAULT_CLIENT_LOSS } from '../src/lib/company/companyClientLoss';
+import { hireInUse, hireProblem } from '../src/lib/company/companyHire';
+import { companyHireResult } from '../src/lib/company/companyHireResult';
+import { activeScenario, companyScenarios, type CompanyScenarioKey } from '../src/lib/company/companyScenarios';
+import { companyRanges, rangesUnavailable } from '../src/lib/company/companyRanges';
+import { companyFlow, guessGuide, payComparison, revenueEquation } from '../src/lib/company/companyFlow';
+import { accountsStatus } from '../src/lib/company/companyCalibrate';
 import { marketWage } from '../src/lib/marketWage';
 import {
   upsertCompanyGroup,

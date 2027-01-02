@@ -29,12 +29,12 @@ import { migrateSavingsAccounts, migrateSnapshotSavings, partitionSavings, merge
 import { sanitizeCoOwners, sanitizeSnapshotCoOwners } from './ownership';
 import { sanitizeTaxCard } from './forskuddstrekk';
 import { sanitizeSkatteetatenData } from './skatteetaten/model';
-import { sanitizeCompanyModel, DEFAULT_COMPANY_MODEL } from './companyCost';
+import { sanitizeCompanyModel, DEFAULT_COMPANY_MODEL } from './company/companyCost';
 import { coerceNumber } from './sanitizePayload';
 import { EMPTY_HOLDINGS, sanitizeHoldings } from './holdings/model';
 import { isPortfolioAccountType, portfolioAccountFields } from './holdings/askRoom';
 import { isIsoDay } from './holdings/dates';
-import { EMPTY_COMPANIES, sanitizeCompanies } from './companies';
+import { EMPTY_COMPANIES, sanitizeCompanies } from './company/companies';
 import { EMPTY_REMINDERS, sanitizeReminders } from './reminders';
 import { sanitizeTouched } from './provenance';
 
@@ -261,7 +261,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
       group: 'reset', demo: 'personal', default: EMPTY_HOLDINGS,
       read: (data) => (data.holdings === undefined ? ABSENT : sanitizeHoldings(data.holdings)),
     },
-    // Companies the user owns (src/lib/companies). A malformed blob is repaired, not dropped.
+    // Companies the user owns (src/lib/company/companies). A malformed blob is repaired, not dropped.
     companies: {
       group: 'reset', demo: 'personal', default: EMPTY_COMPANIES,
       read: (data) => (data.companies === undefined ? ABSENT : sanitizeCompanies(data.companies)),

@@ -6,12 +6,12 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { translations } from '../i18n/translations';
 import { DEFAULT_BILLING_CONFIG, DEFAULT_EMPLOYER_COST_CONFIG } from '../lib/employerCost';
-import { DEFAULT_COMPANY_MODEL } from '../lib/companyCost';
+import { DEFAULT_COMPANY_MODEL } from '../lib/company/companyCost';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const seen: number[] = [];
-vi.mock('../components/CompanyModelPanel', () => ({
+vi.mock('../components/company/CompanyModelPanel', () => ({
   CompanyModelPanel: ({ ctx }: { ctx: { year: number } }) => { seen.push(ctx.year); return null; },
 }));
 

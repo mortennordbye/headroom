@@ -11,8 +11,8 @@ import { partitionSavings, mergeStoredSavings } from '../src/lib/savingsMigratio
 import { migrateMortgageBalance } from '../src/lib/mortgageSlices';
 import { osloMonthKey, addMonthsKey } from '../src/lib/date';
 import type { ComparableSale } from '../src/lib/marketValuation';
-import { parseBrregResponse, type BrregLookup } from '../src/lib/companyAccounts';
-import { sanitizeCompanies, withCompaniesSummary } from '../src/lib/companies';
+import { parseBrregResponse, type BrregLookup } from '../src/lib/company/companyAccounts';
+import { sanitizeCompanies, withCompaniesSummary } from '../src/lib/company/companies';
 import type { BackfillResult, OlderRows } from '../src/lib/bankBackfill';
 
 /** The app this server talks to, fixed when the module loads (exported for the golden test's guard). */

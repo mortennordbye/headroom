@@ -47,7 +47,7 @@ import { useBalanceHistory } from '../hooks/useBalanceHistory';
 import { snapshotHasAssumptions, fixedExpensesForMonth } from '../lib/snapshots';
 import { SavingsAllocationPanel } from '../components/SavingsAllocationPanel';
 import { computeEquityBreakdown, sumSavings } from '../lib/equity';
-import { readCompaniesSummary } from '../lib/companies';
+import { readCompaniesSummary } from '../lib/company/companies';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../lib/ownership';
 import { assetGrowthProjection } from '../lib/assetProjection';
 import { sumDebtByType, withLinkedPayments } from '../lib/debt';

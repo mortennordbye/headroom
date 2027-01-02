@@ -35,7 +35,7 @@ import { budgetTax } from '../lib/netIncome';
 import { allSalariedJobsEnded, jobExtraPay, jobGrossFor } from '../lib/salary';
 import { withLinkedPayments } from '../lib/debt';
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
-import { forecastDividends } from '../lib/companyDividends';
+import { forecastDividends } from '../lib/company/companyDividends';
 
 const ForecastPage: React.FC = () => {
   const {

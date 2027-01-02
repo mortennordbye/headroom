@@ -20,7 +20,7 @@ import {
   type BuiltPayload,
 } from './payloadRegistry';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
-import { DEFAULT_COMPANY_MODEL } from './companyCost';
+import { DEFAULT_COMPANY_MODEL } from './company/companyCost';
 import { getDemoData } from './demoData';
 import type {
   ExportPayload, Assets, LoanData, Pension, HomeownerData, TransitionData,

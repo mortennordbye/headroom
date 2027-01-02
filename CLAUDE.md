@@ -188,9 +188,9 @@ server/           Express API, SSB inflation fetch, SQLite, seed, docker-entrypo
 src/
 ├── context/      FinanceContext — single source of app state
 ├── i18n/         translations table (nb, en)
-├── lib/          Pure calc/domain logic + Vitest tests (tax, loan, debt, equity, validators)
+├── lib/          Pure calc/domain logic + Vitest tests (tax, loan, debt, equity, validators); company/ for the company files
 ├── pages/        One component per route (Budget, Dashboard, Assets, Loan, Salary, Forecast, …)
-├── components/   Shared UI (modals, charts, sections) + ui/ primitives
+├── components/   Shared UI (modals, charts, sections) + ui/ primitives; company/ for the company parts
 └── hooks/        Small shared hooks
 ```
 

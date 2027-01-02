@@ -8,7 +8,7 @@
 // frozen at GOLDEN_NOW, so "this month" is 2026-12 in every case.
 
 import type { ExportPayload } from '../../src/context/FinanceContext';
-import { sanitizeCompanies, withCompaniesSummary, type CompaniesState } from '../../src/lib/companies';
+import { sanitizeCompanies, withCompaniesSummary, type CompaniesState } from '../../src/lib/company/companies';
 import type { ForeignPension } from '../../src/lib/foreignPension';
 import { fullFixture } from '../fixture';
 

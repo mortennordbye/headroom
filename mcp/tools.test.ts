@@ -30,10 +30,10 @@ import {
   LEVER_RANGES,
   NEUTRAL_LEVERS,
   type CompanyContext,
-} from '../src/lib/companyCost';
-import { buildModelFromAnswers, QUICK_DEFAULTS } from '../src/lib/companySetup';
-import { companyRanges } from '../src/lib/companyRanges';
-import { companyFlow, revenueEquation } from '../src/lib/companyFlow';
+} from '../src/lib/company/companyCost';
+import { buildModelFromAnswers, QUICK_DEFAULTS } from '../src/lib/company/companySetup';
+import { companyRanges } from '../src/lib/company/companyRanges';
+import { companyFlow, revenueEquation } from '../src/lib/company/companyFlow';
 
 const MONTH = '2026-06';
 
