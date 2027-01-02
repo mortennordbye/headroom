@@ -22,9 +22,9 @@ A self-hosted personal finance tracker. Track monthly budgets, manage assets and
 
 | Dashboard | Budget |
 |-----------|--------|
-| ![Dashboard](screenshots/dashboard.png) | ![Budget](screenshots/budget.png) |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Budget](docs/screenshots/budget.png) |
 
-![Net worth](screenshots/assets.png)
+![Net worth](docs/screenshots/assets.png)
 </div>
 
 ## Features
@@ -497,7 +497,7 @@ headroom
 ├── public/              # PWA manifest and icons
 ├── desktop/             # Electron wrapper that ships server/ as a Mac/Windows app
 ├── mcp/                 # MCP server for AI clients
-├── docs/                # Guides (bank sync)
+├── docs/                # Guides (bank sync) and README images
 ├── scripts/             # Yearly update of the tax deduction tables
 └── Dockerfile
 ```
