@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.79.1](https://github.com/mortennordbye/headroom/compare/v3.79.0...v3.79.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* show an overspent month clearly on the overview ([#757](https://github.com/mortennordbye/headroom/issues/757)) ([0a4bd1c](https://github.com/mortennordbye/headroom/commit/0a4bd1cfe262fe906d13d47fc06837c0553fe07f))
+
 ## [3.79.0](https://github.com/mortennordbye/headroom/compare/v3.78.0...v3.79.0) (2027-01-01)
 
 
