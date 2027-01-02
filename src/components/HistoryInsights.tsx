@@ -24,17 +24,17 @@ export default function HistoryInsights() {
 
   const chips: { icon: typeof Home; label: string; value: string; color: string }[] = [];
 
-  // Mortgage vs plan (rounded to whole months; small drift reads as "on track").
+  // Mortgage vs plan (rounded to whole months; small drift is on track and gets no chip).
   if (insights.mortgageMonthsAhead !== null) {
     const m = Math.round(insights.mortgageMonthsAhead);
-    chips.push(m === 0
-      ? { icon: Home, label: c.insightOnTrack, value: '—', color: 'var(--text-2)' }
-      : {
-          icon: Home,
-          label: m > 0 ? c.insightMortgageAhead : c.insightMortgageBehind,
-          value: `${Math.abs(m)} ${c.insightMonthsSuffix}`,
-          color: m > 0 ? 'var(--positive)' : 'var(--negative)',
-        });
+    if (m !== 0) {
+      chips.push({
+        icon: Home,
+        label: m > 0 ? c.insightMortgageAhead : c.insightMortgageBehind,
+        value: `${Math.abs(m)} ${c.insightMonthsSuffix}`,
+        color: m > 0 ? 'var(--positive)' : 'var(--negative)',
+      });
+    }
   }
 
   // Non-mortgage debt vs the minimums-only plan.
@@ -73,7 +73,7 @@ export default function HistoryInsights() {
           >
             <Icon size={14} strokeWidth={2} style={{ color: chip.color }} />
             <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>{chip.label}</span>
-            <span className="text-[13px] font-mono font-semibold" style={{ color: chip.color }}>{chip.value}</span>
+            <span className="text-[13px] font-semibold" style={{ color: chip.color }}>{chip.value}</span>
           </div>
         );
       })}

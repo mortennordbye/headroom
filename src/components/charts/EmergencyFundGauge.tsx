@@ -62,7 +62,7 @@ export default function EmergencyFundGauge() {
       </div>
       <div className="absolute inset-0 grid place-items-center pointer-events-none">
         <div className="text-center">
-          <div className="text-[24px] font-mono font-semibold leading-none" style={{ color: 'var(--text-1)' }}>
+          <div className="text-[24px] font-semibold leading-none" style={{ color: 'var(--text-1)' }}>
             {finite ? `${ef.monthsCovered.toFixed(1)}` : '∞'}
           </div>
           <div className="text-[10px] uppercase tracking-[0.08em] mt-1" style={{ color: 'var(--text-3)' }}>
