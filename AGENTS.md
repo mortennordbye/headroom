@@ -21,7 +21,8 @@ not local Vite. A pure-local path exists: `node server/index.js` + `npm run dev`
 ## Layout
 
 - `server/` — Express API, SSB inflation fetch, SQLite, seed, docker-entrypoint.
-- `src/context/` — `FinanceContext`, single source of app state + i18n table.
+- `src/context/` — `FinanceContext`, single source of app state.
+- `src/i18n/` — translations table (nb, en).
 - `src/lib/` — pure calc/domain logic + Vitest tests (tax, loan, debt, equity).
 - `src/pages/` — one component per route.
 - `src/components/` — shared UI (modals, charts, sections) + `ui/` primitives.

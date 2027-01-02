@@ -701,7 +701,7 @@ const SIZE_WARN_BYTES = 2 * 1024 * 1024; // warn once the blob passes ~2 MB
 // Bank-imported transactions carry this id prefix (see server/bank.js).
 const EB_ID_PREFIX = bank.EB_ID_PREFIX;
 
-// Anti-clobber: the daily bank sync (scripts/enable-banking/sync.ts) writes
+// Anti-clobber: the daily bank sync (server/bankSync.js) writes
 // imported rows straight into the blob. If a client tab was open during a sync,
 // its next full-blob autosave would be missing those rows and drop them. Re-add
 // any stored eb- rows the incoming payload doesn't have, so the cron can't be

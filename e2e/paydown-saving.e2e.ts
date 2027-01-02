@@ -142,6 +142,8 @@ test('fixed costs and saving above the income: the card and the bar both say so'
   blob.savingsAllocations = [];
   blob.fixedExpenses = [{ id: 'f', name: 'Huslån', amount: 66_100, type: 'fixed' }];
   blob.savings = [{ id: 's', name: 'Buffer', amount: 6_200, mode: 'amount', destinationKind: 'bufferAccount' }];
+  // No purchases: the seed has some in the current month from its second day.
+  blob.dailyTransactions = [];
   await putBlob(request, blob);
   await page.goto('/');
   const reason = page.getByText(/^Faste utgifter og sparing er 17\s300\skr mer enn inntekten$/);
