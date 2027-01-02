@@ -18,7 +18,7 @@ services:
     cpus: 1.5
     environment:
       # Rotating on-disk SQLite snapshots into /data/backups (on the volume).
-      # Defaults shown; set BACKUP_INTERVAL_HOURS=0 to disable. `make backup`
+      # Defaults shown; set BACKUP_INTERVAL_HOURS=0 to disable. `just backup`
       # (off-volume host copy) still works alongside these.
       BACKUP_INTERVAL_HOURS: 24
       BACKUP_KEEP: 7

@@ -9,7 +9,7 @@
 //
 // Config (env, read in index.js): BACKUP_INTERVAL_HOURS (default 24, 0 disables),
 // BACKUP_KEEP (default 7). Snapshots land on the same volume as the DB; the
-// off-volume `make backup` still complements them.
+// off-volume `just backup` still complements them.
 const fs = require('fs');
 const path = require('path');
 

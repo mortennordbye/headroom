@@ -143,12 +143,12 @@ Open **http://localhost:8080** and you're done — **no config files, no environ
 Nothing here is a black box. Both the container image and the desktop installers are ordinary
 builds you can reproduce with the same commands CI runs.
 
-**As a container** (also needs [Make](https://www.gnu.org/software/make/)):
+**As a container** (also needs [just](https://just.systems/), for example `brew install just`; without it, run `docker compose up --build -d`):
 
 ```bash
 git clone https://github.com/mortennordbye/headroom.git
 cd headroom
-make build              # builds the image and starts it on http://localhost:8080
+just build              # builds the image and starts it on http://localhost:8080
 ```
 
 **As a Mac or Windows app** (needs [Node 26](https://nodejs.org/)):
@@ -215,12 +215,12 @@ docker run -d \
 
 ```bash
 git pull
-make build
+just build
 ```
 
-Because you re-attach the same `-v headroom_data:/data` volume, or reuse the same Docker Compose volume via `make build`, **all your budgets, transactions, and settings carry over untouched.** Only `docker compose down -v` or deleting the volume by hand ever removes data.
+Because you re-attach the same `-v headroom_data:/data` volume, or reuse the same Docker Compose volume via `just build`, **all your budgets, transactions, and settings carry over untouched.** Only `docker compose down -v` or deleting the volume by hand ever removes data.
 
-> **Tip:** before a big update, it costs nothing to take a snapshot first — `make backup`, or **Settings → Export** in the app (see [Data persistence](#data-persistence)).
+> **Tip:** before a big update, it costs nothing to take a snapshot first — `just backup`, or **Settings → Export** in the app (see [Data persistence](#data-persistence)).
 
 > **Pinning to a specific version (and rolling back).** `:latest` always moves to the newest build. Every CI build is *also* published under an **immutable `sha-<short-commit>` tag** — e.g. `ghcr.io/mortennordbye/headroom:sha-0112d73`. Pin to one for a reproducible deploy, and if an update misbehaves just start the previous `sha-` tag again (same volume, your data is untouched): swap `:latest` for `:sha-<short>` in the `docker run`/`docker pull` commands above. Browse the available tags on the [package page](https://github.com/mortennordbye/headroom/pkgs/container/headroom).
 
@@ -230,12 +230,12 @@ Because you re-attach the same `-v headroom_data:/data` volume, or reuse the sam
 
 | Command | Description |
 |---------|-------------|
-| `make build` | Build image and start (also rebuilds if already running) |
-| `make up` | Start without rebuilding |
-| `make down` | Stop all containers |
-| `make restart` | Restart without rebuilding |
-| `make backup` | Copy the SQLite database to `./backups/` (timestamped) |
-| `make mcp-install` | Register the [AI access (MCP)](#ai-access-mcp) server with Claude Code |
+| `just build` | Build image and start (also rebuilds if already running) |
+| `just up` | Start without rebuilding |
+| `just down` | Stop all containers |
+| `just restart` | Restart without rebuilding |
+| `just backup` | Copy the SQLite database to `./backups/` (timestamped) |
+| `just mcp-install` | Register the [AI access (MCP)](#ai-access-mcp) server with Claude Code |
 
 ## Local development (without Docker)
 
@@ -248,7 +248,7 @@ npm install
 npm run build:server          # bundle the monthly work the server runs each morning
 node server/index.js          # API on :3001 (writes to ./data)
 npm run dev                   # Vite on :5173, proxies /api → :3001
-make seed-local               # optional: seed ./data with demo data
+just seed-local               # optional: seed ./data with demo data
 ```
 
 `npm test` runs the Vitest suite; `npm run lint` runs ESLint. `npm run test:e2e` builds the app and runs the Playwright smoke tests in `e2e/` against a throwaway server and data directory (run `npx playwright install chromium` once first).
@@ -265,17 +265,17 @@ and talks to the running app's local API — nothing is exposed to the network.
   (validation, optimistic-concurrency `rev`, whole-blob preserve) and touches exactly one
   slice, so it can't quietly drop the rest of your data.
 
-Set it up (with the app running via `make up`):
+Set it up (with the app running via `just up`):
 
 ```bash
-make mcp-install                 # registers it with Claude Code (this project)
+just mcp-install                 # registers it with Claude Code (this project)
 # override the app URL if needed:
-make mcp-install HEADROOM_URL=http://localhost:3001
+just HEADROOM_URL=http://localhost:3001 mcp-install
 ```
 
 Then restart Claude Code and ask it something like *"give me a financial overview"* or
 *"where can I improve my budget?"*. For Claude Desktop, or the full tool list and env
-options, see [`mcp/README.md`](mcp/README.md). Remove it with `make mcp-uninstall`.
+options, see [`mcp/README.md`](mcp/README.md). Remove it with `just mcp-uninstall`.
 
 If the app has the [optional password](#optional-password) enabled, set
 `HEADROOM_PASSWORD` in the MCP server's env so it can authenticate.
@@ -409,7 +409,7 @@ environment:
 Everything you enter lives in one SQLite database inside the named Docker volume **`headroom_data`** on your machine — there is no browser storage and nothing in the cloud. The volume is independent of the container, which is what makes your data stick around.
 
 **Your data survives:**
-- Stopping/starting the app (`make down` / `make up`, or `docker stop`/`start`)
+- Stopping/starting the app (`just down` / `just up`, or `docker stop`/`start`)
 - Rebooting your laptop
 - Updating to a new version (see [Updating](#updating))
 
@@ -423,17 +423,17 @@ The volume is the only live copy, so keep a backup — three options:
 
 1. **Automatic rotating snapshots (on by default).** The container writes a timestamped SQLite snapshot into `/data/backups` on a schedule and prunes to the newest N, so you always have recent copies without remembering to run anything. Tune via `docker-compose.yml`: `BACKUP_INTERVAL_HOURS` (default `24`, set `0` to disable) and `BACKUP_KEEP` (default `7`). These live on the same volume, so pair them with an occasional off-volume copy (below).
 2. **In-app export (best, portable).** **Settings → Export** downloads your entire state as a single JSON file. This is the safest backup: it's independent of Docker, survives losing the volume, and can be imported on a fresh install or a different machine via **Settings → Import**. Because it holds your full accumulated transaction history, an occasional export is a complete backup.
-3. **Database snapshot (off-volume).** `make backup` copies the live SQLite file to the host `./backups/` (timestamped, gitignored).
+3. **Database snapshot (off-volume).** `just backup` copies the live SQLite file to the host `./backups/` (timestamped, gitignored).
 
-> **No backup carries the bank connection — on purpose.** `make backup` copies `/data/database.sqlite` and nothing else, and the JSON export holds your finance data alone. The Enable Banking link lives beside the database as its own files in the volume (`eb-config.json`, `eb-session.json`, `eb-pending.json`, `eb-key.pem`, `eb-master.key`), and it is left out of both because those files hold OAuth tokens and a private key — credentials that have no business sitting in a file you copy around or hand to another machine. They stay in the volume, so this only shows up when you restore onto a fresh one (see [Restore](#restore)).
+> **No backup carries the bank connection — on purpose.** `just backup` copies `/data/database.sqlite` and nothing else, and the JSON export holds your finance data alone. The Enable Banking link lives beside the database as its own files in the volume (`eb-config.json`, `eb-session.json`, `eb-pending.json`, `eb-key.pem`, `eb-master.key`), and it is left out of both because those files hold OAuth tokens and a private key — credentials that have no business sitting in a file you copy around or hand to another machine. They stay in the volume, so this only shows up when you restore onto a fresh one (see [Restore](#restore)).
 
 ### Restore
 
 Both paths open a **preview** first, where you pick which sections to restore (income & work, budget & spending, assets/debt/goals, settings) — the rest of your data is left untouched — and a safety copy of your current data is downloaded before anything is replaced.
 
 - **From a JSON export:** open the app and use **Settings → Import** (drop the file or browse).
-- **From a SQLite snapshot (in-app):** **Settings → Import → "restore from a SQLite backup (.sqlite)"**, then pick a `make backup` file. The server reads the finance blob out of the uploaded database and hands it to the same import preview — no terminal needed.
-- **From a SQLite snapshot (manual):** `docker cp backups/<file>.sqlite headroom:/data/database.sqlite && make restart` (for the pre-built image, replace `make restart` with `docker restart headroom`).
+- **From a SQLite snapshot (in-app):** **Settings → Import → "restore from a SQLite backup (.sqlite)"**, then pick a `just backup` file. The server reads the finance blob out of the uploaded database and hands it to the same import preview — no terminal needed.
+- **From a SQLite snapshot (manual):** `docker cp backups/<file>.sqlite headroom:/data/database.sqlite && just restart` (for the pre-built image, replace `just restart` with `docker restart headroom`).
 - **From an automatic snapshot:** list them with `docker exec headroom ls /data/backups`, copy one out with `docker cp headroom:/data/backups/<file>.sqlite ./backups/`, then use either SQLite-restore path above.
 
 > **Restoring onto a fresh volume? Link the bank again.** All your money data comes back, but the bank connection does not — its credential files were never in the backup (see [Backups](#backups)). Nothing announces this: the app looks complete and simply stops pulling new transactions. Go to **Settings → Bank sync**, re-enter the Enable Banking application ID, callback URL and key, and connect the bank again. Transactions already in the restored data are kept; the sync picks up from there.
@@ -451,7 +451,7 @@ The app is a thin JSON API over the single-blob store (no per-field endpoints). 
 | `GET /api/config` | Server-side switches the client needs before it decides how to boot (currently just `demoMode`). |
 | `GET /api/data` | The whole finance blob; `X-Data-Rev` header carries the revision. |
 | `POST /api/data` | Overwrite the blob (shape-validated, last-write-wins with an optimistic-concurrency `X-Data-Rev` check → `409` on a stale write). |
-| `POST /api/restore` | Restore helper: upload a `make backup` SQLite file (raw body, `application/octet-stream`); the server opens it **read-only**, extracts the `headroom` JSON blob and returns `{ data }`. **It never writes** — the client applies it through the normal import preview/confirm. Rejects a non-SQLite / non-Headroom file with `400`. |
+| `POST /api/restore` | Restore helper: upload a `just backup` SQLite file (raw body, `application/octet-stream`); the server opens it **read-only**, extracts the `headroom` JSON blob and returns `{ data }`. **It never writes** — the client applies it through the normal import preview/confirm. Rejects a non-SQLite / non-Headroom file with `400`. |
 | `GET /api/history` | Recent revisions (metadata only), newest first — backs the Settings restore-points card. |
 | `POST /api/history/:rev/restore` | Re-commit a past revision as the new current state (itself recorded in history, so a restore is reversible). |
 | `GET /api/auth/status` | Whether the optional password is enabled, its source, and whether the current session is authenticated. |

@@ -22,7 +22,7 @@ data/eb-pending.json
 data/eb-master.key
 data/eb-config.json
 
-# Database backups (make backup) — contain real financial data
+# Database backups (just backup) — contain real financial data
 backups/
 
 # Local IDE / Claude Code settings. Only the MCP tools skill is tracked.

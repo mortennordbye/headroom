@@ -12,10 +12,10 @@ quick command reference.
 | Typecheck | `npx tsc -b` |
 | Lint | `npm run lint` |
 | Test | `npm test` (single file: `npx vitest run src/lib/debt.test.ts`) |
-| Build + run (Docker) | `make build` → http://localhost:8080 |
+| Build + run (Docker) | `just build` → http://localhost:8080 |
 | Before reporting done | `npx tsc -b && npm run lint && npm test` |
 
-The app is normally run and tested in Docker (`make build` / `make up` / `make down`),
+The app is normally run and tested in Docker (`just build` / `just up` / `just down`),
 not local Vite. A pure-local path exists: `node server/index.js` + `npm run dev`.
 
 ## Layout
