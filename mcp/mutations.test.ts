@@ -101,7 +101,7 @@ const JUNE = '2026-06';
 const JUNE_MONTH: SavingsMonth = { monthKey: JUNE, income: 60000 };
 // The employer-cost calculator's values a solve-for switch would freeze (made up).
 const SOLVED = { grossAnnual: 720000, hourlyRate: 1100, marginPct: 20 };
-import type { CompanyAccounts } from '../src/lib/companyAccounts';
+import type { CompanyAccounts } from '../src/lib/company/companyAccounts';
 import { companyContext, companyModelSummary, employerCost } from './derive';
 import {
   calcCompany,
@@ -110,8 +110,8 @@ import {
   DEFAULT_COMPANY_MODEL,
   LEVER_RANGES,
   NEUTRAL_LEVERS,
-} from '../src/lib/companyCost';
-import { buildModelFromAnswers, QUICK_DEFAULTS } from '../src/lib/companySetup';
+} from '../src/lib/company/companyCost';
+import { buildModelFromAnswers, QUICK_DEFAULTS } from '../src/lib/company/companySetup';
 
 // Made-up public accounts for edit_company_model calibrate: the quick setup's
 // own revenue and EBIT at a typical billable share of 80 % and a mean salary of

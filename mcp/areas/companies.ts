@@ -9,7 +9,7 @@ import {
   upsertCompanyOwner, deleteCompanyOwner, setCompanyOwnership, removeCompanyOwnership, companyDividendsView,
   companyPlansView, upsertCompanyPlan, deleteCompanyPlan,
 } from '../companies';
-import type { CompanyForm, CompanyRole } from '../../src/lib/companies';
+import type { CompanyForm, CompanyRole } from '../../src/lib/company/companies';
 import { action, deleteKind, recordId, recordKind, view, type Area } from './types';
 
 const formEnum = z.enum(COMPANY_FORMS as [CompanyForm, ...CompanyForm[]]);

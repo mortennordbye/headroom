@@ -1,7 +1,7 @@
 // The user's wealth tax from the app's own balances: one answer for the Assets
 // page, the money-flow chart and the MCP. The rules are in `calcWealthTax`.
 import type { Assets } from '../context/FinanceContext';
-import { readCompaniesSummary } from './companies';
+import { readCompaniesSummary } from './company/companies';
 import { sumSavings } from './equity';
 import { calcWealthTax, taxYearNow, type SpouseWealth, type WealthTaxBreakdown, type WealthTaxComponents } from './norwegianTax';
 import { myHouseDebt, myHouseValue, ownershipShares, spouseHomeShare } from './ownership';

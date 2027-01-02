@@ -11,7 +11,7 @@ import { annualMortgageInterest, type CurrentMortgage } from './existingMortgage
 import type { InterestSplit } from './spouse';
 import { savingsSharesRatio, type SavingsSplit } from './savingsRate';
 import { feriepengerSurplus, holidayPayYear, type JobExtraPay, type JobGross } from './feriepenger';
-import { readCompaniesSummary, type CompaniesSummary } from './companies';
+import { readCompaniesSummary, type CompaniesSummary } from './company/companies';
 
 /** One saved forecast scenario. Each assumption is null until the user drags its
  *  slider, so the page can keep seeding it from live data until then. */

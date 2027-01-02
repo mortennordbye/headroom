@@ -1,6 +1,6 @@
 import type { Assets } from '../context/FinanceContext';
 import { myHouseDebt, myHouseValue } from './ownership';
-import { readCompaniesSummary } from './companies';
+import { readCompaniesSummary } from './company/companies';
 
 export interface EquityBreakdown {
   taxOnGain: number;

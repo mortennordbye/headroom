@@ -20,10 +20,10 @@ import { provenanceOf } from '../lib/provenance';
 import { currentMonthKey } from '../lib/date';
 import { otpContributionCap, otpOnCallLeftOut } from '../lib/pension';
 import { taxYearNow } from '../lib/norwegianTax';
-import { calcCompany, calculatorInputs, type CompanyContext } from '../lib/companyCost';
-import { CompanyModelPanel } from '../components/CompanyModelPanel';
-import { Key } from '../components/CompanyBlocks';
-import { fill } from '../components/companyBlockNav';
+import { calcCompany, calculatorInputs, type CompanyContext } from '../lib/company/companyCost';
+import { CompanyModelPanel } from '../components/company/CompanyModelPanel';
+import { Key } from '../components/company/CompanyBlocks';
+import { fill } from '../components/company/companyBlockNav';
 import { intlLocale } from '../i18n/locale';
 
 const EmployerCostPage: React.FC = () => {

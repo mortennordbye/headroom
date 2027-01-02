@@ -1,13 +1,13 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Coins, GitBranch, Network } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
-import { ME_ID, summarizeCompanies } from '../lib/companies';
+import { ME_ID, summarizeCompanies } from '../lib/company/companies';
 import { wealthTaxParams } from '../lib/norwegianTax';
 import { SummaryTile } from '../components/ui/SummaryTile';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
-import { CompanyStructure } from '../components/CompanyStructure';
-import { CompanyDividends } from '../components/CompanyDividends';
-import { CompanyPlans } from '../components/CompanyPlans';
+import { CompanyStructure } from '../components/company/CompanyStructure';
+import { CompanyDividends } from '../components/company/CompanyDividends';
+import { CompanyPlans } from '../components/company/CompanyPlans';
 
 const CompaniesPage: React.FC = () => {
   const { t, companies: state, setCompanies, formatCurrency, formatCurrencyShort } = useFinance();

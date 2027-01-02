@@ -22,7 +22,7 @@ const isDepartedPaydowns = (v) => isPlainObject(v)
 const isReminders = (v) => isPlainObject(v)
   && ['items', 'snoozedUntil', 'skipped'].every((k) => v[k] === undefined || isPlainObject(v[k]));
 
-// Optional companies the user owns (src/lib/companies.ts sanitizes the values
+// Optional companies the user owns (src/lib/company/companies.ts sanitizes the values
 // on load); here only the outer shape and a size cap, so junk can't replace it.
 const isStructure = (v) => isPlainObject(v)
   && ['companies', 'others', 'links'].every((k) => Array.isArray(v[k]) && v[k].length <= 1000 && v[k].every(isPlainObject));
