@@ -62,11 +62,16 @@ jobs:
           exit "$failed"
 
   # Browser smoke tests against the built app on a throwaway server (see
-  # playwright.config.ts). Not a required check.
-  e2e:
-    name: End-to-end smoke
+  # playwright.config.ts). Split over four runners, each with its own server and
+  # data. The `e2e` job below reports them as one required check.
+  e2e-shard:
+    name: Browser tests ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -98,24 +103,42 @@ jobs:
 
       - name: Install Chromium and WebKit
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium webkit
+        run: npx playwright install chromium webkit
 
+      # Takes about 20 seconds, but apt can hang: stop it after two minutes and try
+      # once more. It runs as root so that timeout can also stop apt.
       - name: Install browser system libraries
-        if: steps.browsers.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium webkit
+        run: |
+          install() { sudo env "PATH=$PATH" timeout -k 10 120 node node_modules/@playwright/test/cli.js install-deps chromium webkit; }
+          install || { echo "::warning::install-deps failed or hung, trying again"; sudo dpkg --configure -a; install; }
 
       - name: Run e2e tests
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
 
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
           retention-days: 7
+
+  # One fixed check name for the main ruleset. Anything but success fails it, so
+  # a cancelled or timed out shard cannot pass.
+  e2e:
+    name: End-to-end smoke
+    needs: e2e-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the browser test jobs
+        env:
+          RESULT: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "Browser tests: $RESULT"
+          [ "$RESULT" = success ]
 
   # Each architecture builds on its OWN native runner in parallel (no QEMU
   # emulation — that's what made the arm64 build crawl). Each pushes an untagged
